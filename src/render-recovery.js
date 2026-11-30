@@ -1,7 +1,25 @@
+export const contextLossMessage = '图形设备连接中断，请等待设备恢复后重试流畅画质';
+
+export async function prepareBattleFrame(renderer) {
+  const canvas = renderer.canvas;
+  if (renderer.webgl.getContext().isContextLost()) throw new Error(contextLossMessage);
+  let onLost;
+  try {
+    // 个别显卡在断开后不再结束并行编译，必须让启动流程立即进入存档与恢复界面。
+    await new Promise((resolve, reject) => {
+      onLost = () => reject(new Error(contextLossMessage));
+      canvas.addEventListener('webglcontextlost', onLost);
+      renderer.prepareFrame().then(resolve, reject);
+    });
+  } finally {
+    canvas.removeEventListener('webglcontextlost', onLost);
+  }
+}
+
 // 依据可确认的错误类别给出恢复步骤，硬件能力不足时避免反复触发同一重试。
 export function renderRecovery(error) {
   const message = typeof error?.message === 'string' ? error.message : '';
-  if (/WebGL.*not supported|Error creating WebGL context/i.test(message)) {
+  if (error?.code === 'webgl-unavailable' || /WebGL.*not supported|Error creating WebGL context/i.test(message)) {
     return {
       available: false,
       title: '浏览器未能启用 3D 加速',

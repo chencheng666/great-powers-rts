@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HONOR_KEY, HONOR_BACKUP_KEY, HONOR_PREVIOUS_KEY, emptyHonors, applyHonorResult, readHonors, writeHonors, localHonorCandidates } from '../src/player-honors.js';
+import { getEventListeners } from 'node:events';
+import { prepareBattleFrame } from '../src/render-recovery.js';
 import { ensureBattleCanvas } from '../src/battle-canvas.js';
 import { resourceDetail } from '../src/client-diagnostics.js';
 const storage = () => { const values = new Map(); return { values, getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v) }; };
@@ -49,4 +51,61 @@ test('旧域名分叉档案只作为找回候选，错误来源和随机码不�
   receive({source:frame.contentWindow,origin:'https://evil.example',data});assert.equal(removed,0);
   receive({source:frame.contentWindow,origin:'https://daguojueqi.site',data});const result=await pending;
   assert.equal(result.status,'candidate');assert.deepEqual(result.profile,remote);assert.equal(readHonors(local).points,0);assert.equal(removed,1);
+});
+
+
+test('图形设备在首帧编译时断开会结束等待，恢复后可继续准备同一画布', async () => {
+  const canvas = new EventTarget();
+  let lost = false;
+  let finish;
+  const renderer = {
+    canvas,
+    webgl: { getContext: () => ({ isContextLost: () => lost }) },
+    prepareFrame: () => new Promise(resolve => { finish = resolve; })
+  };
+  const first = prepareBattleFrame(renderer);
+  lost = true;
+  canvas.dispatchEvent(new Event('webglcontextlost'));
+  await assert.rejects(first, /图形设备连接中断/);
+  assert.equal(getEventListeners(canvas, 'webglcontextlost').length, 0);
+  await assert.rejects(prepareBattleFrame(renderer), /图形设备连接中断/);
+  finish();
+
+  lost = false;
+  const restored = prepareBattleFrame(renderer);
+  finish();
+  await restored;
+  assert.equal(getEventListeners(canvas, 'webglcontextlost').length, 0);
+  renderer.prepareFrame = async () => { throw new Error('着色器编译错误'); };
+  await assert.rejects(prepareBattleFrame(renderer), /着色器编译错误/);
+  assert.equal(getEventListeners(canvas, 'webglcontextlost').length, 0);
+});
+
+test('显卡返回空精度表时逐级回退，不支持 WebGL 与设备丢失能独立识别', async () => {
+  const { graphicsDeviceOptions } = await import('../src/webgl-device.js');
+  const { errorDetail } = await import('../src/client-diagnostics.js');
+  const { renderRecovery } = await import('../src/render-recovery.js');
+  let lost = false, max = 3;
+  const gl = {
+    VERTEX_SHADER: 0, FRAGMENT_SHADER: 1, HIGH_FLOAT: 3, MEDIUM_FLOAT: 2,
+    isContextLost: () => lost,
+    getShaderPrecisionFormat: (stage, format) => stage === 1 && format > max ? null : { precision: 16 }
+  };
+  const requests = [];
+  const canvas = { getContext: (_, attrs) => { requests.push({ ...attrs }); return attrs.antialias ? null : gl; } };
+  const options = { canvas, antialias: true, powerPreference: 'high-performance' };
+  assert.equal(graphicsDeviceOptions(options).precision, 'highp');
+  assert.equal(requests[1].antialias, false);
+  assert.equal(requests[1].powerPreference, 'default');
+  max = 2;
+  assert.equal(graphicsDeviceOptions(options).precision, 'mediump');
+  max = 1;
+  assert.equal(graphicsDeviceOptions(options).precision, 'lowp');
+  lost = true;
+  assert.throws(() => graphicsDeviceOptions(options), /图形设备连接中断/);
+  assert.throws(() => graphicsDeviceOptions({ canvas: { getContext: () => null } }), error => {
+    assert.equal(renderRecovery(error).available, false);
+    assert.match(errorDetail(error), /code:webgl-unavailable/);
+    return true;
+  });
 });

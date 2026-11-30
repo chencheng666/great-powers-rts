@@ -97,3 +97,67 @@ test('合批后仍按原模型射线点选和屏幕框选，隐藏单位不会�
   assert.equal(renderer.pickSelection(point.x, point.y), null);
   batcher.dispose();
 });
+
+test('静止阵列复用 GPU 数据，转动关节只提交变化范围，连续更新保留尚未上传的范围', () => {
+  const { scene, entries } = army(6), batcher = new ArmyBatches(scene), ids = new Set(entries.map(e => e.entity.id));
+  entries[0].model.position.set(.12, .3, -.44);
+  batcher.update(entries, ids);
+  const { mesh: batch } = [...batcher.batches.values()][0], buffer = batch.instanceMatrix, firstVersion = buffer.version;
+  buffer.clearUpdateRanges();
+  batcher.update(entries, ids);
+  assert.equal(buffer.version, firstVersion);
+  assert.deepEqual(buffer.updateRanges, []);
+  entries[1].joint.rotation.y = .31;
+  batcher.update(entries, ids);
+  assert.deepEqual(buffer.updateRanges, [{start:16, count:16}]);
+  entries[4].model.position.y = .37;
+  batcher.update(entries, ids);
+  assert.deepEqual(buffer.updateRanges, [{start:16, count:64}]);
+  for (const i of [0, 1, 4]) {
+    const loaded = new THREE.Matrix4();
+    batch.getMatrixAt(i, loaded);
+    assert.deepEqual(loaded.elements, entries[i].mesh.matrixWorld.elements.map(Math.fround));
+  }
+  batcher.dispose();
+});
+
+test('镜头外及隐藏细节不计算世界矩阵，重新入镜时使用最新位姿，休眠批次可重建', () => {
+  const { scene, entries } = army(3), batcher = new ArmyBatches(scene);
+  const ids = new Set([0, 1]);
+  const hidden = new THREE.Mesh(entries[0].mesh.geometry, entries[0].mesh.material);
+  hidden.visible = false;
+  entries[0].joint.add(hidden);
+  let skipped = 0;
+  hidden.updateWorldMatrix = entries[2].model.updateWorldMatrix = () => { skipped++; };
+  batcher.update(entries, ids);
+  assert.equal(skipped, 0);
+  delete entries[2].model.updateWorldMatrix;
+  entries[2].model.position.set(31, .35, 7);
+  ids.add(2);
+  for (let i=0; i<122; i++) batcher.update(entries, new Set());
+  assert.equal(batcher.batches.size, 0);
+  batcher.update(entries, ids);
+  const { mesh: batch } = [...batcher.batches.values()][0];
+  const loaded = new THREE.Matrix4();
+  batch.getMatrixAt(2, loaded);
+  assert.deepEqual(loaded.elements, entries[2].mesh.matrixWorld.elements.map(Math.fround));
+  batcher.dispose();
+});
+
+test('材质或投影状态变化即时分批，镜像、自定义阴影和透明玻璃保留原始绘制', () => {
+  const { scene, entries } = army(5), ids = new Set(entries.map(e => e.entity.id)), batcher = new ArmyBatches(scene);
+  batcher.update(entries, ids);
+  entries[1].mesh.castShadow = true;
+  entries[2].joint.scale.z = -1;
+  entries[3].mesh.customDepthMaterial = new THREE.MeshDepthMaterial();
+  entries[4].mesh.material = entries[4].mesh.material.clone();
+  entries[4].mesh.material.transparent = true;
+  batcher.update(entries, ids);
+  assert.deepEqual(batcher.stats, {sources:2, batches:2});
+  assert.equal([...batcher.batches.values()].filter(b => b.mesh.visible && b.mesh.castShadow).length, 1);
+  for (const i of [2, 3, 4]) assert.equal(entries[i].mesh.layers.mask, 1);
+  entries[4].mesh.material.transparent = false;
+  batcher.update(entries, ids);
+  assert.equal(batcher.stats.batches, 3);
+  batcher.dispose();
+});

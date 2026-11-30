@@ -54,3 +54,14 @@ test('背景视频与关键模型故障分别记录，重复去重且每分钟�
   await c.flush();assert.equal(requests.filter(r=>r.error).length,8);assert.equal(c.lastErrors.size,8);assert.ok(requests.some(r=>r.errorDetail?.includes('stage:startup')));
   now=60001;c.error('resource','Error stage:startup battle-library.glb');await c.flush();assert.equal(requests.filter(r=>r.error).length,9);assert.equal(c.lastErrors.size,1);c.destroy();
 });
+
+test('背景媒体诊断区分格式，离线只取固定格式，普通取消异常仍可排查', () => {
+  const target = { id: 'menu-background-video', tagName: 'VIDEO', src: 'https://example.test/assets/menu.webm', getAttribute: () => 'video', error: {code:3}, dataset:{ backgroundState:'playing',backgroundFormat:'vp8' } };
+  assert.equal(resourceDetail(target,environment),'MenuVideoError menu.webm media:3 codec:vp8');
+  target.src='data:video/webm;base64,private-data';
+  assert.equal(resourceDetail(target,environment),'MenuVideoError embedded-video media:3 codec:vp8');
+  target.dataset.backgroundFormat='private-value';
+  assert.equal(resourceDetail(target,environment),null);
+  assert.match(errorDetail({name:'AbortError',message:'The play() request was interrupted by a call to pause()'},{environment,stage:'rejection'}),/code:media-interrupted/);
+  assert.equal(errorDetail({name:'AbortError',message:'other'},{environment,stage:'rejection'}),'AbortError stage:rejection');
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { landscapeNoise,landscapeMaterials,coastDistance,coastalField } from '../src/terrain-materials.js';
+import { landscapeNoise,landscapeMaterials,coastDistance,coastalField,shadeMinimapTerrain } from '../src/terrain-materials.js';
 import { ridgeHeight,ridgeGLSL } from '../src/theater-scenery.js';
 import { oceanWavePose } from '../src/ocean-motion.js';
 import { VolumetricSmoke } from '../src/volumetric-smoke.js';
@@ -95,4 +95,86 @@ test('触屏窗口重排沿用三维像素上限，文字叠加层保持高分�
   Object.defineProperty(globalThis,'devicePixelRatio',{value:2,configurable:true});Object.defineProperty(globalThis,'document',{value:{},configurable:true});
   const r={mobileBudget:true,quality:'high',adaptiveRender:{scale:.8},canvas:{isConnected:true,parentElement:{},getBoundingClientRect:()=>({width:844,height:390})},webgl:{setPixelRatio(v){ratio=v;},setSize(){}},overlayCanvas:{},overlay:{setTransform(){}},clampCamera(){},updateCamera(){}};
   try{Renderer.prototype.resize.call(r);assert.ok(Math.abs(ratio-1.2)<1e-6);assert.equal(r.overlayCanvas.width,1688);assert.equal(r.overlayCanvas.height,780);}finally{for(const[key,prior]of[['devicePixelRatio',priorDpr],['document',priorDoc]])if(prior)Object.defineProperty(globalThis,key,prior);else delete globalThis[key];}
+});
+
+test('雪岭底图、材质与潮线共享同一份地图采样，海峡无需雪地缓冲', async () => {
+  const { snowToSeaMap, snowSurface, snowColor } = await import('../src/snow-to-sea.js');
+  const { caiStraitMap } = await import('../src/cai-strait-map.js');
+  const map = snowToSeaMap(), field = coastalField({ map, world: map.world });
+  const { width, height, data } = field.texture.image;
+  for (const [col, row] of [[81,18],[152,178],[297,84],[300,280]]) {
+    const sample = snowSurface(map, (col + .5) * map.world.width / width, (row + .5) * map.world.height / height);
+    const at = (row * width + col) * 4;
+    assert.equal(data[at], Math.round(255 * Math.max(0, Math.min(1, .5 + sample.distance / 1024))));
+    assert.deepEqual([...field.baseColors.slice(at, at + 4)], [...new Uint8ClampedArray(snowColor(sample)), 255]);
+    assert.deepEqual([...field.biome.image.data.slice(at, at + 4)], [sample.snow, sample.desert, sample.wetland, sample.forest].map(value => Math.round(value * 255)));
+  }
+  const strait = caiStraitMap(), other = coastalField({ map: strait, world: strait.world });
+  assert.equal(other.biome, null);
+  assert.equal(other.baseColors, null);
+});
+
+test('雷达保留平地道路的颜色，向岸变浅的海水与山坡有独立明暗', () => {
+  const geom = new THREE.PlaneGeometry(40, 10, 4, 1);
+  geom.rotateX(-Math.PI / 2);
+  const image = { width: 4, height: 1, data: new Uint8ClampedArray([0,0,0,255,0,0,0,255,61,62,67,255,110,120,90,255]) };
+  geom.attributes.position.setY(9, 220);
+  geom.attributes.normal.setXYZ(9, .7,.7,0);
+  const coast = { width: 4, height: 1, data: new Uint8Array([20,0,0,255,121,0,0,255,190,0,0,255,225,0,0,255]) };
+  shadeMinimapTerrain(image, geom, coast);
+  assert.ok(image.data[5] > image.data[1]);
+  assert.deepEqual([...image.data.slice(8,12)], [61,62,67,255]);
+  assert.ok(image.data[12] < 110);
+  geom.dispose();
+});
+
+test('迷雾内资源点易主不会泄露给雷达，重复接管只建一套阵营材质', async () => {
+  const { Renderer } = await import('../src/render.js');
+  const { teamVisual } = await import('../src/team-visuals.js');
+  const model = new THREE.Group(), source = new THREE.MeshStandardMaterial({ name: '阵营标识' });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(), source);
+  model.add(mesh, mesh.clone());
+  let explored = true, visible = true;
+  const site = { entity: { x: 50, y: 25, owner: 1 }, owner: null, model };
+  const marks = [], order = [];
+  const r = {
+    mctx: { clearRect(){}, drawImage(img){order.push(img);}, fillRect(){marks.push(this.fillStyle);}, strokeRect(){} },
+    minimap: { width: 100, height: 75 }, viewport: { width: 100, height: 75 }, world: { width: 1000, height: 750 },
+    minimapTerrain: '地形', fogCanvas: '迷雾', sites: [site], ores: [], drawMinimapAlerts(){}, screenToWorld: () => ({x:0,y:0}),
+    game: { map: { bridges: [] }, buildings: [], units: [], isControlLocked: () => false,
+      hasExploredFor: () => explored, isVisibleFor: () => visible, hasRadarIntel: () => true }
+  };
+  const redraw = () => { marks.length = order.length = 0; Renderer.prototype.updateSiteOwners.call(r); Renderer.prototype.drawMinimap.call(r); };
+  redraw();
+  assert.deepEqual(marks, [teamVisual(1).color]);
+  assert.deepEqual(order, ['地形','迷雾']);
+  const material = mesh.material;
+  assert.notEqual(material, source);
+  assert.equal(model.children[1].material, material);
+  visible = false;
+  site.entity.owner = 2;
+  redraw();
+  assert.deepEqual(marks, [teamVisual(1).color]);
+  visible = true;
+  redraw();
+  assert.deepEqual(marks, [teamVisual(2).color]);
+  assert.equal(mesh.material, material);
+  explored = visible = false;
+  redraw();
+  assert.deepEqual(marks, []);
+});
+
+test('雪地图的贴地特效高度纹理随退局释放，同一局的多个痕迹只释放一次', async () => {
+  const { snowToSeaMap } = await import('../src/snow-to-sea.js');
+  const { conformSnowMark, snowGroundField } = await import('../src/snow-ground-field.js');
+  const { releaseBattleResources } = await import('../src/battle-resource-release.js');
+  const map = snowToSeaMap(), field = snowGroundField(map), scene = new THREE.Scene();
+  let released = 0;
+  field.texture.addEventListener('dispose', () => released++);
+  for (let i = 0; i < 2; i++) {
+    const material = conformSnowMark(new THREE.MeshBasicMaterial(), {map, world: map.world});
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), material));
+  }
+  assert.equal(releaseBattleResources(scene).textures, 1);
+  assert.equal(released, 1);
 });

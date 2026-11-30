@@ -27,9 +27,11 @@ export class OnlineClient {
   async saveName(){
     try{
       const name=nickname(this.nameDialog.querySelector('input').value);
-      if(this.user){await this.session(name);this.socket?.close(1000,'昵称已更新');}
+      const resume = !!(this.room || this.dialog.open);
+      if(this.user){await this.session(name);this.resetConnection('昵称已更新');}
       this.name=name;try{localStorage.setItem(key,name);}catch{}this.renderName();this.nameDialog.close();
       if(this.pendingOnline){this.pendingOnline=false;await this.open();}
+      else if(resume)await this.connect();
     }catch(e){this.nameDialog.querySelector('[role=alert]').textContent=e.message;}
   }
   async session(name=this.name){
@@ -47,7 +49,7 @@ export class OnlineClient {
     if (isDesktop()) { await this.openDesktop(); return; }
     if(!this.name){this.pendingOnline=true;this.editName();return;}
     this.dialog.showModal();this.showError('');this.render();this.dialog.querySelector('#online-status').textContent='正在连接战区…';
-    try{const prefix=(candidatePath()||this.config().mapId==='sixfront')?'/candidate':'';if(prefix!==this.prefix){if(this.room)throw new Error('切换战区前请先退出当前房间');this.socket?.close();this.socket=null;this.prefix=prefix;this.expectedProtocol=prefix?SIX_PROTOCOL_VERSION:PROTOCOL_VERSION;}this.candidateControls();await this.session();await this.connect();this.render();}catch(e){this.showError(e.message);this.render();}
+    try{const prefix=(candidatePath()||this.config().mapId==='sixfront')?'/candidate':'';if(prefix!==this.prefix){if(this.room)throw new Error('切换战区前请先退出当前房间');this.resetConnection('切换战区');this.prefix=prefix;this.expectedProtocol=prefix?SIX_PROTOCOL_VERSION:PROTOCOL_VERSION;}this.candidateControls();await this.session();await this.connect();this.render();}catch(e){if(e.name!=='AbortError')this.showError(e.message);this.render();}
   }
   async openDesktop(){
     if(this.desktopOpening)return;
@@ -68,21 +70,43 @@ export class OnlineClient {
     catch(e){dialog.querySelector('[role=status]').textContent='联网窗口未能打开';dialog.querySelector('[role=alert]').textContent=String(e);}
     finally{this.desktopOpening=false;retry.disabled=false;}
   }
+  clearRetry(){
+    clearTimeout(this.retryTimer);
+    this.retryTimer=null;
+  }
+  resetConnection(reason){
+    this.clearRetry();
+    this.retries=0;
+    this.outage=false;
+    this.disconnectStatus='';
+    const previous=this.socket;
+    // 已排队的旧窗口消息和 close 事件不得改写新战区状态。
+    this.socket=null;
+    this.connecting=null;
+    previous?.close(1000,reason);
+  }
   connect(){
-    if(this.socket?.readyState===WebSocket.OPEN)return Promise.resolve();
+    this.clearRetry();
     if(this.connecting)return this.connecting;
-    this.connecting=new Promise((resolve,reject)=>{
-      const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}${this.prefix||''}/battle-socket`, COMBINED_MAP_CAPABILITY);this.socket=ws;
-      let welcomed=false;
+    if(this.socket?.readyState===WebSocket.OPEN)return Promise.resolve();
+    this.disconnectStatus='';
+    const attempt=new Promise((resolve,reject)=>{
+      const ws=new WebSocket(`${location.protocol==='https:'?'wss:':'ws:'}//${location.host}${this.prefix||''}/battle-socket`, COMBINED_MAP_CAPABILITY);
+      this.socket=ws;
+      let welcomed=false,protocolError='';
       const fail=message=>{clearTimeout(timeout);reject(new Error(message));};
       const timeout=setTimeout(()=>{fail('连接超时，请重新连接');ws.close();},10000);
-      ws.onopen=()=>{this.seq=0;this.onStatus('正在确认战区身份');};
-      ws.onerror=()=>fail('无法连接对战服务，请检查网络或重新连接');
+      ws.onopen=()=>{
+        if(this.socket!==ws)return;
+        this.seq=0;this.onStatus('正在确认战区身份');
+      };
+      ws.onerror=()=>{if(this.socket===ws)fail('无法连接对战服务，请检查网络或重新连接');};
       ws.onmessage=async e=>{
+        if(this.socket!==ws)return;
         const m=JSON.parse(e.data);
         if(m.type==='hello'){
-          if(m.protocol!==(this.expectedProtocol??PROTOCOL_VERSION)){fail('游戏与服务版本不一致，请刷新网页或更新桌面版');ws.close();return;}
-          welcomed=true;clearTimeout(timeout);this.user=m.user;this.room=m.room;this.retries=0;
+          if(m.protocol!==(this.expectedProtocol??PROTOCOL_VERSION)){protocolError='游戏与服务版本不一致，请刷新网页或更新桌面版';fail(protocolError);ws.close();return;}
+          welcomed=true;clearTimeout(timeout);this.user=m.user;this.room=m.room;this.retries=0;this.outage=false;
           if(this.inBattle&&!m.room){this.inBattle=false;this.onInterrupted?.();}this.render();this.onStatus('已连接');resolve();
         }
         else if(m.type==='room'){this.room=m.room;this.render();}
@@ -92,14 +116,42 @@ export class OnlineClient {
         else if(m.type==='ack'){if(!m.ok)this.onNotice('指令未执行，请检查条件或重新选择目标',true);else this.onAck?.(m.action);}
       };
       ws.onclose=e=>{
-        clearTimeout(timeout);this.onStatus('连接已中断');
-        if(!welcomed)reject(new Error('对战连接已关闭，请重新连接'));
-        if(e.reason==='会话已在另一窗口打开'){this.showError('同一浏览器的其他窗口已连接；两位玩家请使用不同电脑或不同浏览器');this.onNotice(e.reason,true);this.render();return;}
-        if(this.room&&this.retries<7){const delay=Math.min(10000,1000*2**this.retries++);setTimeout(()=>this.connect().catch(()=>{}),delay);}
+        clearTimeout(timeout);
+        if(this.socket!==ws){
+          reject(new DOMException('原连接已替换','AbortError'));
+          return;
+        }
+        this.socket=null;
+        const takenOver=e.reason==='会话已在另一窗口打开';
+        if(takenOver || protocolError || e.code===1008){
+          const message=takenOver?'会话已在另一窗口打开':protocolError||e.reason||'对战服务拒绝了本次连接';
+          this.clearRetry();
+          this.disconnectStatus=message;
+          if(takenOver){this.room=null;this.latest=null;this.inBattle=false;this.spectating=false;}
+          this.showError(message);this.onNotice(message,true);this.onStatus(message);
+          if(!welcomed)reject(new Error(message));
+        }else{
+          if(!welcomed)reject(new Error('对战连接已关闭，请重新连接'));
+          const canRetry=this.room&&this.retries<7;
+          this.disconnectStatus=canRetry?'连接中断，正在重连…':'连接已中断，可手动重连';
+          // 每次实际断线只报一次，收到服务端欢迎后才开始计下一次。
+          this.onStatus(this.disconnectStatus,this.outage?undefined:'socket-disconnected');
+          this.outage=true;
+          if(canRetry){
+            const delay=Math.min(10000,1000*2**this.retries++);
+            this.retryTimer=setTimeout(()=>{
+              this.retryTimer=null;
+              if(this.room&&!this.socket)this.connect().catch(()=>{});
+            },delay);
+          }
+        }
         this.render();
       };
-    }).finally(()=>this.connecting=null);return this.connecting;
+    });
+    const pending=attempt.finally(()=>{if(this.connecting===pending)this.connecting=null;});
+    this.connecting=pending;return pending;
   }
+
   send(message){if(this.socket?.readyState!==WebSocket.OPEN){this.onNotice('连接尚未恢复，请稍候',true);return false;}if(message.type==='command')message.seq=++this.seq;this.socket.send(JSON.stringify(message));return true;}
   showError(message){this.dialog.querySelector('#online-error').textContent=message;}
   candidateControls(){
@@ -128,13 +180,18 @@ export class OnlineClient {
         if(!me.ready&&this.room.config.nuclearEnabled&&!consent)throw new Error('请先勾选核威慑规则确认，再准备作战');
         this.send({type:'ready',ready:!me.ready,nuclearConsent:consent});
       }else if(action==='start')this.send({type:'start'});
-      else if(action==='leave'){this.send({type:'leave'});this.room=null;this.render();}
-    }catch(e){this.showError(e.message);}
+      else if(action==='leave'){this.leave();this.render();}
+    }catch(e){if(e.name!=='AbortError')this.showError(e.message);}
   }
-  leave(){this.send({type:'leave'});this.inBattle=false;this.room=null;}
+  leave(){
+    this.clearRetry();
+    if(this.socket?.readyState===WebSocket.OPEN&&!this.connecting)this.send({type:'leave'});
+    else this.resetConnection('退出当前房间');
+    this.inBattle=false;this.room=null;
+  }
   render(){
     const connected=this.socket?.readyState===WebSocket.OPEN,r=this.room,hasRoom=!!r?.code;
-    this.dialog.querySelector('#online-status').textContent=connected?'战区已连接 · 游客非排位':this.room?'连接中断，正在重连…':'尚未连接战区';
+    this.dialog.querySelector('#online-status').textContent=connected?'战区已连接 · 游客非排位':this.disconnectStatus||'尚未连接战区';
     this.dialog.querySelector('#online-welcome').textContent=this.user?`${this.user.name} #${this.user.id.slice(0,6)} · ${this.user.wins} 胜 ${this.user.losses} 负 ${this.user.draws} 平`:'指挥官待命';
     this.dialog.querySelector('#online-setup').hidden=hasRoom;this.dialog.querySelector('#online-room').hidden=!hasRoom;
     this.dialog.querySelectorAll('[data-online=create],[data-online=join]').forEach(b=>b.disabled=!connected);

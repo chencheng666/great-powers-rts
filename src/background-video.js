@@ -1,45 +1,91 @@
-const source = new URL('../assets/videos/battle-montage-20261026.mp4', import.meta.url).href;
+import { resourceDetail } from './client-diagnostics.js';
+
+const sources = [
+  { format: 'h264', type: 'video/mp4; codecs="avc1.64001f"', url: new URL('../assets/videos/battle-montage-20261026.mp4', import.meta.url).href },
+  { format: 'vp8', type: 'video/webm; codecs="vp8"', url: new URL('../assets/videos/battle-montage-vp8.webm', import.meta.url).href }
+];
 const poster = new URL('../assets/videos/battle-montage-poster-20261026.jpg', import.meta.url).href;
-export function setupMenuVideo(environment = globalThis) {
+
+export function setupMenuVideo(environment = globalThis, reportPlaybackError = () => {}) {
   const { document, navigator, innerWidth } = environment;
   const video = document.querySelector('#menu-background-video'), button = document.querySelector('#menu-video-toggle'), menu = document.querySelector('#start-screen');
   const reduced = environment.matchMedia('(prefers-reduced-motion: reduce)');
-  let deploying = false, generation = 0, failed = false;
+  const supported = sources.filter(source => !video.canPlayType || !!video.canPlayType(source.type));
+  let deploying = false, generation = 0, index = 0;
   let stopped = environment.matchMedia('(pointer: coarse)').matches || innerWidth <= 700 || reduced.matches || !!navigator.connection?.saveData || /(^|-)2g$/.test(navigator.connection?.effectiveType || '');
-  video.poster = poster; video.muted = true;
+  video.poster = poster;
+  video.muted = true;
+
+  function release() {
+    if (!video.hasAttribute('src')) return;
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+  }
+
+  function nextSource() {
+    ++generation;
+    index++;
+    video.dataset.backgroundState = 'switching';
+    release();
+    sync();
+  }
+
   function sync() {
-    const current = ++generation;
-    button.textContent = failed ? '重试实机背景' : stopped ? '播放实机背景' : '暂停实机背景';
-    button.setAttribute('aria-pressed', String(!stopped && !failed));
-    if (deploying) {
-      video.dataset.backgroundState = 'suspended'; video.pause();
-      if(video.hasAttribute('src')) { video.removeAttribute('src'); video.load(); }
+    const source = supported[index];
+    const active = !!source && !stopped;
+    button.disabled = !supported.length;
+    button.textContent = !supported.length ? '当前设备使用静态背景' : !source ? '重试实机背景' : stopped ? '播放实机背景' : '暂停实机背景';
+    button.setAttribute('aria-pressed', String(active));
+    if (deploying || !source) {
+      ++generation;
+      video.dataset.backgroundState = deploying ? 'suspended' : 'unavailable';
+      release();
       return;
     }
-    if (stopped || document.hidden || menu.style.display === 'none') { video.dataset.backgroundState = 'paused'; video.pause(); return; }
+    if (stopped || document.hidden || menu.style.display === 'none') {
+      ++generation;
+      video.dataset.backgroundState = 'paused';
+      video.pause();
+      return;
+    }
+    if (video.dataset.backgroundState === 'playing') return;
+    const current = ++generation;
     video.dataset.backgroundState = 'playing';
-    if (!video.getAttribute('src')) video.src = source;
-    // 切换战场、切换标签页会中止尚未完成的 play，不能把这种正常取消当成播放故障。
-    Promise.resolve().then(() => { if (current === generation) return video.play(); }).catch(() => {
-      if (current !== generation || deploying || document.hidden || menu.style.display === 'none') return;
-      stopped = true; button.textContent = '播放实机背景'; button.setAttribute('aria-pressed', 'false');
-    });
+    video.dataset.backgroundFormat = source.format;
+    if (video.getAttribute('src') !== source.url) video.src = source.url;
+
+    // 显隐或部署产生的旧播放请求由代数淘汰；同一资源的真实故障仍按编码分别记入日志。
+    const rejected = error => {
+      if (current !== generation) return;
+      if (error?.name === 'NotSupportedError' || [2, 3, 4].includes(video.error?.code)) {
+        const detail = video.error?.code ? resourceDetail(video, environment) : null;
+        reportPlaybackError(detail || `MenuVideoError codec:${source.format} code:play-unsupported`);
+        nextSource();
+      } else {
+        if (error?.name !== 'NotAllowedError') {
+          const reason = error?.name === 'AbortError' ? 'play-aborted' : 'play-failed';
+          reportPlaybackError(`MenuVideoError codec:${source.format} code:${reason}`);
+        }
+        stopped = true;
+        sync();
+      }
+    };
+    try { Promise.resolve(video.play()).catch(rejected); } catch (error) { rejected(error); }
   }
+
   button.addEventListener('click', () => {
-    if (failed) { failed = false; stopped = false; video.removeAttribute('src'); video.load(); }
+    if (index >= supported.length) { index = 0; stopped = false; }
     else stopped = !stopped;
     sync();
   });
-  reduced.addEventListener('change', () => { if(reduced.matches)stopped=true; sync(); });
+  reduced.addEventListener('change', () => { if (reduced.matches) stopped = true; sync(); });
   document.addEventListener('visibilitychange', sync);
-  document.addEventListener('gp-deploying',event=>{deploying=!!event.detail;sync();});
+  document.addEventListener('gp-deploying', event => { deploying = !!event.detail; sync(); });
   new environment.MutationObserver(sync).observe(menu, { attributes: true, attributeFilter: ['style'] });
   video.addEventListener('error', () => {
-    if (deploying || !video.getAttribute('src') || video.error?.code === 1) return;
-    failed = stopped = true; ++generation;
-    video.pause(); video.removeAttribute('src'); video.load();
-    // 保留海报并提供手动重试，非关键背景失败不影响进入战场。
-    button.textContent = '重试实机背景'; button.setAttribute('aria-pressed', 'false');
+    if (deploying || !video.hasAttribute('src') || ![2, 3, 4].includes(video.error?.code)) return;
+    nextSource();
   });
   sync();
 }

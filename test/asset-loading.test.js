@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { errorDetail } from '../src/client-diagnostics.js';
 import { createAssetLoader } from '../src/asset-loading.js';
 
 test('大量模型请求遵守并发上限，失败不阻塞队列', async () => {
@@ -23,4 +24,17 @@ test('断流自动重试，图片事件错误有文件名，后续请求可继�
   assert.equal(calls, 3);
   await assert.rejects(load('/assets/地面.png', () => { throw {}; }), /地面.png：网络中断或图片解码失败/);
   assert.equal(await load('下一项.glb', async () => 42), 42);
+});
+
+
+test('离线内嵌素材解码失败时提示和诊断不会保留整段图片编码', async () => {
+  const url = 'data:image/webp;base64,' + 'A'.repeat(1024 * 1024);
+  const load = createAssetLoader({ attempts: 1 });
+  await assert.rejects(load(url, async () => { throw new Error(url); }), error => {
+    assert.match(error.message, /图片未能解码/);
+    assert.ok(error.message.length < 80);
+    assert.equal(error.cause, undefined);
+    assert.equal(errorDetail(error, { stage: 'startup' }), 'Error stage:startup code:embedded-decode');
+    return true;
+  });
 });

@@ -21,7 +21,7 @@ finish() {
       if [[ -f "$backup/$page" ]]; then
         install -m 644 "$backup/$page" "$root/$page.rollback"
         mv -Tf "$root/$page.rollback" "$root/$page"
-      elif [[ "$page" == utools/privacy/index.html && -f "$backup/utools-privacy-was-absent" ]]; then
+      elif [[ -f "$backup/$page.was-absent" ]]; then
         rm -f "$root/$page"
       fi
     done
@@ -34,23 +34,25 @@ trap finish EXIT
 tar -xzf "$archive" -C "$stage"
 install -d "$backup"
 # 可选同步官网和下载页，白名单内的每页均先备份，再统一校验。
-for page in official/index.html official/site.js official/articles/v3-20261106/index.html downloads/index.html downloads/manifest.json utools/privacy/index.html release.json; do
+for page in assets/licenses/third-party-assets.txt official/third-party-assets.txt official/index.html official/site.js official/articles/v3-20261106/index.html downloads/index.html downloads/manifest.json utools/privacy/index.html release.json; do
   if [[ -f "$stage/$page" ]]; then pages+=("$page"); fi
 done
 for page in "${pages[@]}"; do
   if [[ -f "$root/$page" ]]; then
     install -d "$backup/$(dirname "$page")"
     install -m 644 "$root/$page" "$backup/$page"
-  elif [[ "$page" == utools/privacy/index.html ]]; then
-    touch "$backup/utools-privacy-was-absent"
+  elif [[ "$page" == utools/privacy/index.html || "$page" == assets/licenses/third-party-assets.txt || "$page" == official/third-party-assets.txt ]]; then
+    install -d "$backup/$(dirname "$page")"
+    touch "$backup/$page.was-absent"
   else
     exit 1
   fi
 done
 for file in "$stage"/assets/*; do
+  if [[ "$file" == "$stage/assets/licenses" && -d "$file" ]]; then continue; fi
   [[ -f "$file" ]]
   name=$(basename "$file")
-  [[ "$name" =~ ^[0-9A-Za-z_.-]+\.(js|css|svg|png|webp|glb)$ ]]
+  [[ "$name" =~ ^[0-9A-Za-z_.-]+\.(js|css|svg|png|webp|glb)$ || "$name" =~ ^battle-montage-vp8-[0-9A-Za-z_-]+\.webm$ || "$name" =~ ^THIRD-PARTY-ASSETS-[0-9A-Za-z_-]+\.txt$ ]]
   if [[ -e "$root/assets/$name" ]]; then cmp "$file" "$root/assets/$name"; else install -m 644 "$file" "$root/assets/$name"; fi
 done
 # 群码按日期新增文件，避免旧页面和缓存指向另一张二维码。

@@ -1,6 +1,7 @@
 const names = new Set(['Error','TypeError','ReferenceError','RangeError','SyntaxError','AbortError','NetworkError','SecurityError','NotSupportedError','InvalidStateError']);
-const fileName = value => typeof value === 'string' && /^[A-Za-z0-9_.-]{1,80}\.(?:js|mjs|css|html|glb|webp|png|jpe?g|mp4|wav|mp3|m4a)$/i.test(value) ? value : '';
+const fileName = value => typeof value === 'string' && /^[A-Za-z0-9_.-]{1,80}\.(?:js|mjs|css|html|glb|webp|png|jpe?g|mp4|webm|wav|mp3|m4a)$/i.test(value) ? value : '';
 function locationDetail(value, environment) {
+  if (!value || typeof value !== 'string' || value.startsWith('data:')) return '';
   try {
     const url = new URL(value, environment.location.href), page = environment.location;
     if (url.origin !== page.origin || !['http:','https:','file:'].includes(url.protocol)) return '';
@@ -13,7 +14,9 @@ export function errorDetail(error, { environment = globalThis, stage = '', filen
   const parts = [names.has(error?.name) ? error.name : 'Error'];
   if (['startup','frame','context','rejection'].includes(stage)) parts.push(`stage:${stage}`);
   const message = typeof error?.message === 'string' ? error.message : '';
-  const code = /图形设备连接中断|context.?lost/i.test(message) ? 'webgl-context-lost'
+  const code = ['embedded-decode', 'webgl-unavailable'].includes(error?.code) ? error.code
+    : error?.name === 'AbortError' && /play\(\).*interrupt|media.*playback.*abort/i.test(message) ? 'media-interrupted'
+    : /图形设备连接中断|context.?lost/i.test(message) ? 'webgl-context-lost'
     : /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(message) ? 'module-load'
     : /WebGL.*not supported|Error creating WebGL context/i.test(message) ? 'webgl-unavailable'
     : /out of memory|allocation failed/i.test(message) ? 'memory'
@@ -36,11 +39,13 @@ export function errorDetail(error, { environment = globalThis, stage = '', filen
 export function resourceDetail(target, environment = globalThis) {
   const video = target?.tagName === 'VIDEO';
   if (video && (!target.getAttribute('src') || target.dataset?.backgroundState === 'suspended' || target.error?.code === 1)) return null;
-  const file = locationDetail(target?.currentSrc || target?.src || target?.href, environment);
+  const url = target?.currentSrc || target?.src || target?.href;
+  const format = video && target.id === 'menu-background-video' && ['h264','vp8'].includes(target.dataset?.backgroundFormat) ? target.dataset.backgroundFormat : '';
+  // 离线版内联视频。只保留固定编码名，绝不解析或上报内联内容。
+  const file = format && url?.startsWith('data:') ? 'embedded-video' : locationDetail(url, environment);
   if (!file) return null;
   try {
-    const path = new URL(target?.currentSrc || target?.src || target?.href, environment.location.href).pathname;
-    if (['LINK', 'SCRIPT'].includes(target?.tagName) && !/(?:^|\/)(?:assets|src)\//.test(path)) return null;
+    if (['LINK', 'SCRIPT'].includes(target?.tagName) && !/(?:^|\/)(?:assets|src)\//.test(new URL(url, environment.location.href).pathname)) return null;
   } catch { return null; }
-  return [video ? 'MenuVideoError' : 'AssetError', file, ...(video && [2,3,4].includes(target.error?.code) ? [`media:${target.error.code}`] : [])].join(' ').slice(0,160);
+  return [video ? 'MenuVideoError' : 'AssetError', file, ...(video && [2,3,4].includes(target.error?.code) ? [`media:${target.error.code}`] : []), ...(format ? [`codec:${format}`] : [])].join(' ').slice(0,160);
 }

@@ -52,10 +52,11 @@ export function battlefieldRelief(game, x, y) {
     const dx = (nx - cx) / rx;
     const dy = (ny - cy) / ry;
     const falloff = Math.max(0, 1 - dx * dx - dy * dy);
-    const texture=game.map.future?1:.78+(1-Math.abs(landscapeNoise(x*.007,y*.007)*2-1))*.27+landscapeNoise(x*.024,y*.024)*.1;
-    elevation = Math.max(elevation, height * falloff * falloff * texture);
+    elevation = Math.max(elevation, height * falloff * falloff);
   }
-  return elevation;
+  if (!elevation || game.map.future) return elevation;
+  const texture = .78 + (1 - Math.abs(landscapeNoise(x * .007, y * .007) * 2 - 1)) * .27 + landscapeNoise(x * .024, y * .024) * .1;
+  return elevation * texture;
 }
 
 export function battlefieldReliefGLSL(game) {

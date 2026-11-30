@@ -17,9 +17,14 @@ transformed.z+=oceanWave(seaWorld.xz,oceanTime,seaDistance).x;
 vOceanWorld=(modelMatrix*vec4(transformed,1.0)).xyz;vOceanReflect=oceanReflectMatrix*vec4(vOceanWorld,1.0);`);
     shader.fragmentShader=`${common}\n${geologicalNoiseGLSL}\nuniform sampler2D oceanReflection;uniform float oceanReflectStrength;varying vec3 vOceanWorld;varying vec4 vOceanReflect;\n${shader.fragmentShader}`
     .replace('#include <map_fragment>',`#include <map_fragment>
-float shoreDistance=max(0.0,(.5-texture2D(oceanCoast,vOceanWorld.xz/oceanSize).r)*1024.0);
+vec3 coastalSample=texture2D(oceanCoast,vOceanWorld.xz/oceanSize).rgb;
+float shoreDistance=max(0.0,(.5-coastalSample.r)*1024.0);
 float seaDepth=smoothstep(5.0,320.0,shoreDistance),oceanNoise=geoFbm(vOceanWorld.xz*.035+oceanTime*.016);
-vec3 shallow=vec3(.035,.23,.20),deep=vec3(.006,.035,.069);
+float barPhase=shoreDistance*.068+coastalSample.g*12.0+coastalSample.b*4.0;
+float shoal=(.5+.5*cos(barPhase))*(1.0-smoothstep(.8,3.14,fwidth(barPhase)));
+shoal*=smoothstep(12.0,38.0,shoreDistance)*(1.0-smoothstep(85.0,230.0,shoreDistance));
+vec3 shallow=mix(vec3(.035,.23,.20),vec3(.14,.27,.19),shoal*.75);
+vec3 deep=mix(vec3(.006,.035,.069),vec3(.011,.058,.083),coastalSample.b);
 vec3 seaColor=mix(shallow,deep,seaDepth)*(.88+oceanNoise*.2);
 float caustic=pow(max(0.0,sin(vOceanWorld.x*.16+vOceanWorld.z*.10+oceanNoise*6.0+oceanTime*.8)),9.0);
 seaColor+=vec3(.025,.07,.045)*caustic*(1.0-seaDepth);
@@ -41,7 +46,7 @@ vec3 sky=mix(vec3(.15,.24,.31),vec3(.42,.55,.61),clamp(oceanView.y,0.0,1.0));
 outgoingLight=mix(outgoingLight,mix(sky,mirror,oceanReflectStrength),oceanFresnel*.65*(1.0-foam));
 #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey=()=> '海岸深度与多尺度海浪:1';
+  material.customProgramCacheKey=()=> '海岸深度与多尺度海浪:2';
   // 备用采样纹理保证流畅档也有完整的有效uniform，不依赖首次反射成功。
   const fallback=new THREE.DataTexture(new Uint8Array([63,91,112,255]),1,1);fallback.needsUpdate=true;reflection.value=fallback;
   return{material,time,strength,matrix,reflection,fallback};

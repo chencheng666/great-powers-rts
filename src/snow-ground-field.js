@@ -12,8 +12,9 @@ export function snowGroundField(map){
 }
 export function conformSnowMark(material,game){
   const f=snowGroundField(game.map);
+  material.userData.landscapeUniforms={snowGround:{value:f.texture}};
   material.onBeforeCompile=shader=>{
-    shader.uniforms.snowGround={value:f.texture};shader.uniforms.snowWorld={value:new THREE.Vector2(game.world.width,game.world.height)};
+    shader.uniforms.snowGround=material.userData.landscapeUniforms.snowGround;shader.uniforms.snowWorld={value:new THREE.Vector2(game.world.width,game.world.height)};
     shader.vertexShader=`uniform sampler2D snowGround;uniform vec2 snowWorld;
 float snowMarkHeight(vec2 p){vec2 size=vec2(${f.width}.0,${f.height}.0),v=clamp(p/snowWorld,0.0,1.0)*(size-1.0),cell=floor(v),t=fract(v);vec2 uv=(cell+.5)/size,stepUV=1.0/size;
 float a=texture2D(snowGround,uv).r,b=texture2D(snowGround,uv+vec2(stepUV.x,0)).r,c=texture2D(snowGround,uv+vec2(0,stepUV.y)).r,d=texture2D(snowGround,uv+stepUV).r;return mix(mix(a,b,t.x),mix(c,d,t.x),t.y)+1.1;}

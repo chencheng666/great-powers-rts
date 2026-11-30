@@ -1,3 +1,4 @@
+import { createGameRenderer } from './webgl-device.js';
 import { createAmphibiousModel } from './amphibious-model.js';
 import { createFrontlineWarehouse } from './frontline-presentation.js';
 import { createFuelSupportModel } from './fuel-support-models.js';
@@ -7,7 +8,7 @@ import { createFactionElite } from './faction-models.js';
 import { loadAsset } from './asset-loading.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { getBattleLibraryDecoder } from './battle-library-decoder.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createChineseTank, createChineseDestroyer } from './domestic-models.js';
 import { createSpaceAircraft } from './feedback-models.js';
@@ -41,6 +42,8 @@ const variants = new Map();
 const sprites = new Map();
 const thumbnails = new Map();
 let portraitRenderer;
+let retryPortraitAt = 0;
+const fallbackPortrait = new URL('../assets/official/official-emblem-32.png', import.meta.url).href;
 
 export function weatherMaterial(material, domain = 'land') {
   if (material.name.startsWith('货箱')) {
@@ -89,7 +92,7 @@ function fallbackMoonTexture() {
 }
 
 export async function prepareVisualAssets({ lunar = false } = {}) {
-  pending ||= Promise.all([loadAsset(modelURL, () => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(modelURL)), loadAsset(groundURL, () => new THREE.TextureLoader().loadAsync(groundURL)), loadAsset(buildingsURL, () => new THREE.TextureLoader().loadAsync(buildingsURL)), loadAsset(foliageURL, () => new THREE.TextureLoader().loadAsync(foliageURL)), loadAsset(armoryURL, () => new THREE.TextureLoader().loadAsync(armoryURL)),prepareLandscapePhotoLayers()]).then(([gltf, ground, buildings, foliage, armory]) => {
+  pending ||= Promise.all([loadAsset(modelURL, async () => new GLTFLoader().setMeshoptDecoder(await getBattleLibraryDecoder()).loadAsync(modelURL)), loadAsset(groundURL, () => new THREE.TextureLoader().loadAsync(groundURL)), loadAsset(buildingsURL, () => new THREE.TextureLoader().loadAsync(buildingsURL)), loadAsset(foliageURL, () => new THREE.TextureLoader().loadAsync(foliageURL)), loadAsset(armoryURL, () => new THREE.TextureLoader().loadAsync(armoryURL)),prepareLandscapePhotoLayers()]).then(([gltf, ground, buildings, foliage, armory]) => {
     const meridian = null;
     const openAssets = {};
     const models = new Map();
@@ -249,7 +252,17 @@ export function modelThumbnail(name, color) {
   if (buildingNames.includes(name) && !['hq', 'power', 'barracks', 'factory', 'armory', 'turret', ...COMMUNITY_3D_BUILDINGS].includes(name)) {
     const url = spriteTexture(name, color).image.toDataURL(); thumbnails.set(key, url); return url;
   }
-  portraitRenderer ||= new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  if (!portraitRenderer) {
+    if (performance.now() < retryPortraitAt) return fallbackPortrait;
+    try {
+      portraitRenderer = createGameRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    } catch {
+      // 部署面板的缩略图使用独立画布，显卡拒绝第二个上下文时仍可指挥和生产。
+      retryPortraitAt = performance.now() + 5000;
+      return fallbackPortrait;
+    }
+  }
+  if (portraitRenderer.getContext().isContextLost()) return fallbackPortrait;
   portraitRenderer.setSize(120, 100); portraitRenderer.outputColorSpace = THREE.SRGBColorSpace; portraitRenderer.toneMapping = THREE.ACESFilmicToneMapping; portraitRenderer.toneMappingExposure = 1.25;
   const model = createModel(name, color), scene = new THREE.Scene(); scene.add(model, new THREE.HemisphereLight('#e0edf2', '#665b46', 2.1));
   const sun = new THREE.DirectionalLight('#fff2dc', 3.7); sun.position.set(-3, 9, 5); scene.add(sun);

@@ -10,6 +10,21 @@ export function reinforcementProducer(game, type) {
   if (!frontlineEnabled(game)) return d?.producer;
   return d?.tags.includes('deck') ? 'dock' : d?.tags.includes('ship') ? 'dock' : d?.tags.includes('air') ? 'airfield' : 'refinery';
 }
+export function missingProductionFacility(game, side, type) {
+  const producer = reinforcementProducer(game, type);
+  if (!game.hasBuilding(side, producer)) return producer;
+  const required = UNITS[type].requires;
+  if (!required || game.hasBuilding(side, required)) return null;
+  // 已撤下的科技建筑由前线设施提供能力，提示实际仍缺的建筑。
+  if (frontlineEnabled(game)) {
+    if (required === 'radar') return 'airfield';
+    if (required === 'lab' || required === 'super') {
+      return ['hq', 'refinery', 'airfield'].find(facility => !game.hasBuilding(side, facility));
+    }
+    if (['barracks', 'factory', 'armory'].includes(required)) return 'refinery';
+  }
+  return required;
+}
 export function frontlineBuilding(game, type) {
   const base = BUILDINGS[type];
   if (!frontlineEnabled(game)) return base;

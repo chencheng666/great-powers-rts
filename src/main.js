@@ -2,7 +2,7 @@ import { commandEnabled, COMMAND_DOCTRINES, DOCTRINE_COST, DOCTRINE_TIME, doctri
 import { campaignSummary, SNOW_CHAPTERS, CAMPAIGN_KEY, CAMPAIGN_FALLBACK_KEY, CAMPAIGN_RECORD_KEY } from './snow-campaign.js';
 import { fuelProfile, fuelStatus, fuelUnitAvailable, FUEL_SUPPORT } from './fuel-rules.js';
 import { unitAllowedInRoster } from './unit-roster.js';
-import { frontlineEnabled, frontlineBuilding, reinforcementProducer, FRONTLINE_BUILDINGS, FRONTLINE_PRODUCERS } from './frontline-rules.js';
+import { frontlineEnabled, frontlineBuilding, reinforcementProducer, missingProductionFacility, FRONTLINE_BUILDINGS, FRONTLINE_PRODUCERS } from './frontline-rules.js';
 import { reinforcementDomain } from './frontline-operations.js';
 import { CRUISE, cruiseAvailability } from './submarine-cruise.js';
 import { ensureBattleCanvas } from './battle-canvas.js';
@@ -22,7 +22,7 @@ import './feedback-ui.js';
 import { setupMenuVideo } from './background-video.js';
 import { setupBattleUI } from './battle-ui.js';
 import { errorDetail } from './client-diagnostics.js';
-import { renderRecovery } from './render-recovery.js';
+import { contextLossMessage, prepareBattleFrame, renderRecovery } from './render-recovery.js';
 import { restoreRelatedHonors } from './honor-recovery.js';
 import './battle-ui.css';
 import { CommanderLoyalty, SANDBOX_FUNDS, applySandbox, canUseSandbox, sandboxSpeed } from './commander-sandbox.js';
@@ -92,7 +92,6 @@ import { theaterPanelHTML, theaterSummary } from './theater-ui.js';
 import { lifelinePanelHTML } from './lifeline-ui.js';
 import { loadChallengeThumbnails } from './challenge-thumbnails.js';
 
-setupMenuVideo();
 setupBattleUI();
 setupUnitPresentation(() => state.renderer);
 const updateBattleTutorial = setupTutorial({onAction(step) {
@@ -177,6 +176,7 @@ const state = {
   sidebarCollapsed: false,
   loading: false,
   renderFailure: null,
+  graphicsContextLost: false,
   lastSelectionClick: null,
   nextAutoAt: 45,
   autoSaveFailed: false,
@@ -387,9 +387,10 @@ async function deployGame(save = null, onlinePayload = null) {
     drawFactionPicker(); $('#enemy-select').value = state.game.players[1].faction;
     document.querySelectorAll('[data-victory]').forEach(option => option.classList.toggle('active', option.dataset.victory === state.victoryMode));
   }
+  if (state.graphicsContextLost) throw new Error(contextLossMessage);
   state.renderer = new Renderer($('#game-canvas'), $('#minimap'), state.game);
   $('#deployment-status').textContent='正在准备光影与地表材质';
-  await state.renderer.prepareFrame();
+  await prepareBattleFrame(state.renderer);
   state.renderer.render(performance.now());
   performance.mark('gp-battle-ready');
   performance.measure('gp-deploy', 'gp-deploy-start', 'gp-battle-ready');
@@ -487,32 +488,49 @@ function advanceFrame(now, token) {
 }
 
 function handleBattleFailure(error, retry = {}) {
-  playerTelemetry.error('render', errorDetail(error, { stage: retry.startup ? 'startup' : 'frame' }));
   if (state.renderFailure) return;
+  const contextLost = state.graphicsContextLost || /context.?lost|图形设备连接中断/i.test(error?.message || '');
+  playerTelemetry.error('render', errorDetail(error, { stage: contextLost ? 'context' : retry.startup ? 'startup' : 'frame' }));
   ++state.loopToken;
   state.renderFailure = retry;
   state.loading = false; state.keys.clear(); state.drag = null; state.panning = null;
-  if (state.game && !state.game.online) { state.game.paused = true; saveProgress('auto', false); }
-  if (/context.?lost|图形设备连接中断/i.test(error?.message || '')) {
+  if (state.game && !state.game.online) {
+    state.game.paused = true;
+    // 新战场尚未部署完成，保留上一局已经写入的自动存档和战役检查点。
+    if (!retry.startup) saveProgress('auto', false);
+  }
+  if (contextLost) {
     try { localStorage.setItem(state.renderer?.qualityKey || 'great-powers-quality', 'standard'); } catch { /* 本局仍可选择流畅画质恢复。 */ }
   }
   gameAudio.setPaused(true);
-  const recovery = renderRecovery(error);
+  const recovery = renderRecovery(contextLost ? new Error(contextLossMessage) : error);
   showModal(recovery.title, '<p id="battle-recovery-guide"></p><p id="battle-error-detail"></p>', `${recovery.available ? `<button class="primary-btn" data-modal="recover-render">${icon('refresh-cw')} 流畅画质恢复</button>` : ''}${state.game && !state.game.online ? `<button class="secondary-btn" data-modal="export">${icon('download')} 导出当前战局</button>` : ''}<button class="secondary-btn" data-modal="failure-menu">${icon('house')} 返回主界面</button>`);
   $('#battle-recovery-guide').textContent = recovery.detail;
   $('#battle-error-detail').textContent = `错误信息：${error?.message || String(error)}`;
+  if (state.graphicsContextLost) updateGraphicsRecoveryButton();
+}
+
+function updateGraphicsRecoveryButton() {
+  const button = $('#modal [data-modal="recover-render"]');
+  if (!button) return;
+  button.disabled = state.graphicsContextLost;
+  $('#battle-recovery-guide').textContent = state.graphicsContextLost
+    ? '正在等待浏览器恢复图形设备。恢复按钮会自动启用，也可以先导出单机战局。'
+    : '图形设备已就绪，可以使用流畅画质恢复战局。';
 }
 
 async function recoverBattleView() {
   const retry = state.renderFailure;
-  if (!retry) return;
+  if (!retry || state.graphicsContextLost) return;
   state.renderFailure = null;
   try {
     const qualityKey = MAPS[state.game?.mapId || state.mapId].maxPlayers === 6 ? 'great-powers-quality-six' : 'great-powers-quality';
     try { localStorage.setItem(qualityKey, 'standard'); } catch { /* 恢复按钮仍使用流畅画质。 */ }
     if (!state.game || retry.startup) {
+      // 首次部署过程中图形设备断开时，保留已创建的战役、挑战及地图配置。
+      const save = retry.save ?? (state.game && !state.game.online ? state.game.toSave() : null);
       state.renderer?.dispose(); state.renderer = null; state.game = null;
-      await startGame(retry.save, retry.onlinePayload); return;
+      await startGame(save, retry.onlinePayload); return;
     }
     const center = state.renderer?.center;
     state.renderer?.dispose(); state.renderer = null;
@@ -685,9 +703,9 @@ function updateSidebar(force = false) {
       const facilities = g.ownedBuildings(0, producer), count = facilities.reduce((sum,b) => sum + b.queue.length + (b.active ? 1 : 0),0);
       const producerName = lunarBuildingProfile(g.map.future, producer, frontlineBuilding(g,producer)).name;
       return `<section class="production-group" data-producer="${producer}"><h3><span>${producerName}</span><small data-producer-status="${producer}">${!facilities.length ? '未部署' : count ? `${count} 项生产任务` : '待命'}</small>${count ? `<button class="icon-btn" data-cancel-producer="${producer}" title="取消${producerName}当前生产" aria-label="取消${producerName}当前生产">${icon('x')}</button>` : ''}</h3><div class="action-list">${types.map(type => {
-        const d = UNITS[type], locked = !g.hasBuilding(0, reinforcementProducer(g,type)) || d.requires && !g.hasBuilding(0, d.requires);
+        const d = UNITS[type], missing = missingProductionFacility(g, 0, type), locked = !!missing;
         const profile = equipmentProfile(p.faction, type, g.map.future);
-        const label = locked ? `需要 ${lunarBuildingProfile(g.map.future, !g.hasBuilding(0, d.producer) ? d.producer : d.requires, BUILDINGS[!g.hasBuilding(0, d.producer) ? d.producer : d.requires]).name}` : frontlineEnabled(g) ? frontlineUnitDescription(type) : isLunarRobot(g.map, type) ? '电池驱动 · 电力充能' : d.desc;
+        const label = locked ? `需要 ${lunarBuildingProfile(g.map.future, missing, frontlineBuilding(g, missing)).name}` : frontlineEnabled(g) ? frontlineUnitDescription(type) : isLunarRobot(g.map, type) ? '电池驱动 · 电力充能' : d.desc;
         return `<button class="action-card ${locked ? 'locked' : ''}" data-unit="${type}" ${locked ? 'disabled' : ''} title="${profile.category} · ${profile.country}：${profile.description}；游戏定位：${d.desc}"><span class="action-icon"><img src="${modelThumbnail(frontlineEnabled(g)&&type==='refinery'?'frontlineWarehouse':equipmentModel(p.faction, type, g.map.future), teamVisual(0).color)}" alt=""></span><span class="action-text"><strong>${profile.name}</strong>${unitRole(type, p.faction) ? `<em class="unit-role">${unitRole(type, p.faction)}</em>` : ''}<span class="unit-stock" data-unit-stock="${type}">现有 0</span><small>${label} · ${profile.category}</small></span><span class="action-cost">¤ ${fmt(g.unitCost(0, type))}<small>${Math.ceil(productionDuration(g, {owner:0,type:producer}, type))} 秒</small></span></button>`;
       }).join('')}</div></section>`;
     }).join('');
@@ -1215,7 +1233,16 @@ function setupControls() {
   const canvas = $('#game-canvas');
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
-    if (state.game && !state.loading) handleBattleFailure(new Error('图形设备连接中断，请等待设备恢复后重试流畅画质'));
+    state.graphicsContextLost = true;
+    if (state.game && !state.loading) handleBattleFailure(new Error(contextLossMessage));
+    // 所有旧 GPU 句柄都属于丢失前的上下文。在设备恢复前清理，避免用新上下文删除旧缓冲。
+    // 保留渲染器的镜头位置以及独立的游戏状态，直到玩家恢复或退出。
+    state.renderer?.dispose();
+    updateGraphicsRecoveryButton();
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    state.graphicsContextLost = false;
+    updateGraphicsRecoveryButton();
   });
   $('#battlefield').addEventListener('contextmenu', event => {
     if (state.game?.running && !event.target.closest('input, textarea, [contenteditable="true"]')) event.preventDefault();
@@ -1595,6 +1622,7 @@ function updateVoiceOptions() {
 }
 
 const playerTelemetry=new PlayerTelemetry({version:`${GAME_VERSION}+${BUILD_ID}`,desktop:isDesktop(),enabled:!isUtools(),getGame:()=>state.game});
+setupMenuVideo(globalThis, detail => playerTelemetry.error('resource', detail));
 const onlineClient=new OnlineClient({
   onIdentity:name=>playerTelemetry.identify(name),
   refreshIcons, prepare:()=>prepareRenderer(),onNotice:toast,
@@ -1606,7 +1634,7 @@ const onlineClient=new OnlineClient({
     if(state.game?.online&&onlineClient.latest?.config.battleId===state.game.battleId)state.game.apply(onlineClient.latest);
   },
   onSnapshot:payload=>{if(state.game?.online&&state.game.battleId===payload.config.battleId)state.game.apply(payload);},
-  onStatus:message=>{if(message.includes('中断'))playerTelemetry.error('network', 'NetworkError code:socket-disconnected');if(state.game?.online)$('#battle-status').textContent=message;},
+  onStatus:(message,event)=>{if(event==='socket-disconnected')playerTelemetry.error('network', 'NetworkError code:socket-disconnected');if(state.game?.online)$('#battle-status').textContent=message;},
   onInterrupted:()=>{if(state.game?.online){state.game.running=false;showModal('战局已取消','<p>服务器维护或房间已过期，本局未记录胜负。</p>','<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button>');}}
 });
 drawFactionPicker();

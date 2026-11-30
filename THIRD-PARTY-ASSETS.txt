@@ -142,3 +142,31 @@ https://creativecommons.org/licenses/by-sa/3.0/
 转换后的上述三个网格继续以 CC BY-SA 3.0 分发。原文件及转换记录见项目的
 assets/third-party/scenery-20261111/，运行时数据见 src/map-scenery-mesh-data.js。
 这三个网格已用于 4.0.0 及后续构建，本条同时补记历史版本的素材署名。
+
+Meshoptimizer JavaScript 参考解码器（仅在 WebAssembly 不可用时使用）
+作者：Jasper St. Pierre（参考实现）；Arseny Kapoulkine（Meshoptimizer）
+来源：https://github.com/zeux/meshoptimizer/blob/dc9d09ed83e1004aef47a1c3c597e0ec64848a37/js/meshopt_decoder_reference.js
+版本：Meshoptimizer v1.1；参考解码器源码原样保留。
+许可：MIT，全文如下，也可见 src/vendor/MESHOPTIMIZER-LICENSE.txt。
+
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

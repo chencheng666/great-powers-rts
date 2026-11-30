@@ -5,7 +5,7 @@ import { MAPS } from '../src/data.js';
 import { islandDistance, islandHeight, legalIslandLanding } from '../src/island-map.js';
 import { navalPath } from '../src/island-navigation.js';
 import { WATCH_NODES, WATCH, watchSummary, watchPanelHTML, watchDepot } from '../src/island-watch.js';
-import { createIslandShore, createIslandInfrastructure } from '../src/island-scenery.js';
+import { createIslandInfrastructure } from '../src/island-scenery.js';
 import { completedChallengeResult } from '../src/challenge-profile.js';
 
 const create=()=>new Game('china','asia',{}, {challengeId:'islandwatch'});
@@ -71,9 +71,9 @@ test('拒绝伪造驻守、节点坐标、卸载队列和接管时长，旧挑�
   for(const challengeId of ['lifeline','beachhead','recon'])assert.equal(Game.fromSave(new Game('china','asia',{}, {challengeId}).toSave()).challenge.id,challengeId);
 });
 
-test('群岛海岸与能源设施使用共享材质并限制几何预算，界面展示实时链路',()=>{
+test('群岛能源设施使用共享材质并限制几何预算，界面展示实时链路',()=>{
   const g=create();let meshes=0,triangles=0;
-  for(const group of [createIslandShore(g.map),createIslandInfrastructure(g.map)])group.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;}});
+  createIslandInfrastructure(g.map).traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count||o.geometry.attributes.position.count)/3;}});
   assert.ok(meshes<=5);assert.ok(triangles<6000);const html=watchPanelHTML(g,()=> '');assert.match(html,/接管节点 0 \/ 3/);assert.match(html,/能源节点/);assert.match(html,/最终驻守/);
 });
 

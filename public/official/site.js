@@ -17,7 +17,10 @@ Promise.all([
   fetch('/api/download-counts',{cache:'no-store',signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():{counts:{}}).catch(()=>({counts:{}}))
 ]).then(([m,{counts}])=>{
   const tag='v'+m.version, file=m.files?.find(f=>f.name===m.offlineFile);
-  if(m.releaseTag!==tag||!/^v\d+\.\d+\.\d+$/.test(tag)||!file||file.name!==`packages/Great-Powers-RTS-${tag}.zip`||!Number.isSafeInteger(file.size)||file.size<=0||!/^[a-f0-9]{64}$/.test(file.sha256))return;
+  const packageBase = 'packages/Great-Powers-RTS-' + tag;
+  const matchesRelease = file?.name === packageBase + '.zip'
+    || /^[0-9a-z-]{1,64}$/.test(m.webBuild || '') && file?.name === packageBase + '-' + m.webBuild + '.zip';
+  if(m.releaseTag!==tag||!/^v\d+\.\d+\.\d+$/.test(tag)||!file||!matchesRelease||!Number.isSafeInteger(file.size)||file.size<=0||!/^[a-f0-9]{64}$/.test(file.sha256))return;
   for(const a of document.querySelectorAll('[data-latest-offline]')){a.href='/api/download?file='+encodeURIComponent(file.name);a.textContent=`下载${m.version}离线版 ↓ · ${counts?.[file.name]||0} 次`;}
   for(const a of document.querySelectorAll('[data-latest-release]'))a.href='https://github.com/chencheng666/great-powers-rts/releases/tag/'+tag;
 }).catch(()=>{});
@@ -28,3 +31,15 @@ if (Date.now() >= groupExpiresAt) {
   groupQR.hidden = true;
   document.querySelector('[data-group-expired]')?.removeAttribute('hidden');
 }
+
+// 从游戏标题页直达时再打开，平常访问官网保持收起。
+function revealAuthorSupport() {
+  if (window.location.hash !== '#support-author') return;
+  const text = document.getElementById('support-author');
+  const panel = text?.closest('details');
+  if (!panel) return;
+  panel.open = true;
+  text.scrollIntoView({ block: 'nearest' });
+}
+revealAuthorSupport();
+window.addEventListener('hashchange', revealAuthorSupport);

@@ -4,7 +4,7 @@ import { Game } from '../src/game.js';
 import { UNITS } from '../src/data.js';
 import { parseSave } from '../src/savegame.js';
 import { CombatSpatialIndex } from '../src/simulation-index.js';
-import { transportWeight } from '../src/frontline-rules.js';
+import { frontlineBuilding, missingProductionFacility, reinforcementProducer, transportWeight } from '../src/frontline-rules.js';
 const make=()=>{const g=new Game('china','russia',{}, {mapId:'snowtosea',victoryMode:'control'});for(const p of g.players)p.controlType='human';return g;};
 const advance=(g,seconds)=>{for(let i=0;i<seconds*20&&g.running;i++)g.update(.05);};
 const dispatch=(g,type)=>{assert(g.queueUnit(0,type));const b=g.ownedBuildings(0).find(b=>b.queue.includes(type));g.updateReinforcementQueue(b,100);return g.units.find(u=>u.reinforcement?.type===type&&u.reinforcement.phase==='inbound');};
@@ -128,4 +128,21 @@ test('航母损失后的舰载机撤离清理旧甲板编号，下一步仍能�
 test('在途增援不能被提前指挥；所有敌方席位攻击均提示我方受袭',()=>{
  const g=make();g.players[0].credits=10000;const plane=dispatch(g,'fighter');assert.equal(g.selectEntity(plane),null);g.selectAllCombat();assert(!g.selected.includes(plane.id));
  const notices=[];g.events.voice=type=>notices.push(type);const tank=g.ownedUnits(0,'tank')[0];g.damage(tank,1,4);assert(notices.includes('unitUnderAttack'));
+});
+
+test('没有空军基地时打开兵种列表，提示实际缺少的前线设施并可继续展开其他兵种', () => {
+  const g = make();
+  g.buildings = g.buildings.filter(b => b.owner !== 0 || !['airfield', 'dock'].includes(b.type));
+  assert.ok(g.hasBuilding(0, 'armory'));
+  assert.equal(g.hasBuilding(0, 'airfield'), false);
+  assert.equal(UNITS.drone.requires, undefined);
+  assert.equal(reinforcementProducer(g, 'drone'), 'airfield');
+  assert.equal(missingProductionFacility(g, 0, 'drone'), 'airfield');
+  assert.equal(frontlineBuilding(g, missingProductionFacility(g, 0, 'drone')).name, '空军基地');
+  for (const type of Object.keys(UNITS).filter(type => UNITS[type].producer)) {
+    const missing = missingProductionFacility(g, 0, type);
+    if (missing) assert.ok(frontlineBuilding(g, missing).name);
+  }
+  g.frontlineVersion = 0;
+  assert.equal(missingProductionFacility(g, 0, 'drone'), 'armory');
 });

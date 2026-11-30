@@ -96,3 +96,73 @@ test('离线文件不请求会话，服务错误及仅静态网页均提供明�
   fetchMock.mock.mockImplementation(async () => ({ ok: true, json: async () => { throw new Error('静态 HTML'); } }));
   await assert.rejects(client.session('测试'), /没有可用的对战服务/);
 });
+
+function connectionHarness(t) {
+  const sockets = [], status = [];
+  class DelayedSocket extends Socket {
+    constructor(url) { super(); this.url=url; sockets.push(this); }
+    close(code,reason) { this.requestedClose={code,reason}; this.readyState=2; }
+    finish(code,reason='') { this.readyState=3; this.onclose({code,reason}); }
+    hello(room={code:'123456'}) {
+      this.readyState=1; this.onopen();
+      return this.onmessage({data:JSON.stringify({type:'hello',protocol:PROTOCOL_VERSION,user:{id:'甲'},room})});
+    }
+  }
+  browserGlobal(t,'WebSocket',DelayedSocket);
+  browserGlobal(t,'location',{protocol:'http:',host:'localhost:4180'});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {client}=fixture();
+  client.onStatus=(message,event)=>status.push({message,event});
+  return {client,sockets,status,errors:()=>status.filter(item=>item.event==='socket-disconnected')};
+}
+
+test('切战区与改名作废旧连接，迟到的欢迎和关闭事件不污染新连接，不记录网络故障', async t => {
+  const {client,sockets,errors}=connectionHarness(t);
+  const initial=client.connect(), aborted=assert.rejects(initial,{name:'AbortError'});
+  client.resetConnection('切换战区'); client.prefix='/candidate';
+  const next=client.connect();
+  assert.match(sockets[1].url,/candidate\/battle-socket$/);
+  await sockets[0].hello({code:'旧房间'}); sockets[0].finish(1000,'切换战区');
+  await aborted;
+  assert.equal(client.connect(),next);
+  assert.equal(client.room,undefined);
+  await sockets[1].hello(); await next;
+  client.resetConnection('昵称已更新');
+  const renamed=client.connect();
+  sockets[1].finish(1000,'昵称已更新');
+  await sockets[2].hello(); await renamed;
+  t.mock.timers.tick(15000);
+  assert.equal(sockets.length,3);
+  assert.equal(errors().length,0);
+});
+
+test('其他窗口接管或服务端拒绝连接时保留原因，停止重试，不计入网络断线', async t => {
+  const {client,sockets,errors}=connectionHarness(t);
+  const pending=client.connect(); await sockets[0].hello(); await pending;
+  client.inBattle=true; sockets[0].finish(1000,'会话已在另一窗口打开');
+  assert.equal(client.room,null); assert.equal(client.inBattle,false);
+  assert.match(client.disconnectStatus,/另一窗口/);
+  const retry=client.connect();const denied=assert.rejects(retry,/需要刷新/);
+  sockets[1].finish(1008,'需要刷新');await denied;
+  t.mock.timers.tick(60000);
+  assert.equal(sockets.length,2);assert.equal(errors().length,0);
+});
+
+test('真正断线按退避重连，欢迎前重复请求共用尝试，成功后第二次掉线重新上报，离房取消重试', async t => {
+  const {client,sockets,errors}=connectionHarness(t);
+  const first=client.connect();await sockets[0].hello();await first;
+  sockets[0].finish(1006);assert.equal(errors().length,1);
+  t.mock.timers.tick(999);assert.equal(sockets.length,1);
+  t.mock.timers.tick(1);assert.equal(sockets.length,2);
+  const retry=client.connecting, rejected=assert.rejects(retry,/连接已关闭/);
+  sockets[1].readyState=1;sockets[1].onopen();assert.equal(client.connect(),retry);
+  sockets[1].finish(1006);await rejected;
+  assert.equal(errors().length,1);
+  t.mock.timers.tick(2000);
+  assert.equal(sockets.length,3);
+  const restored=client.connecting;await sockets[2].hello();await restored;
+  assert.equal(client.room.code,'123456');assert.equal(client.retries,0);
+  sockets[2].finish(1006);assert.equal(errors().length,2);
+  client.leave();t.mock.timers.tick(60000);
+  assert.equal(sockets.length,3);assert.equal(client.room,null);
+});

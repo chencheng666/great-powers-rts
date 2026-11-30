@@ -80,3 +80,31 @@ test('华夏坦克双油桶合入车体，其他阵营不增加此附件或绘�
   assert.equal(china.getObjectByName('车体工艺细节').children.length,other.getObjectByName('车体工艺细节').children.length);
   const count=points.length; refineEquipment(china,'tank_china'); assert.equal(rear(china).length,count);
 });
+
+test('非等距放样保持贴图比例，整圈接缝有不同 UV 和相同平滑法线', () => {
+  const segments = 8;
+  const loft = bodyLoft([[0, .4, .6], [1, 1, .8], [5, .2, .3]], segments);
+  const { uv, normal, position } = loft.attributes;
+  for (let row = 0; row < 3; row++) {
+    const a = row * (segments + 1), b = a + segments;
+    for (const attribute of [position, normal]) {
+      const left = new THREE.Vector3().fromBufferAttribute(attribute, a);
+      const right = new THREE.Vector3().fromBufferAttribute(attribute, b);
+      assert.ok(left.equals(right));
+    }
+    assert.equal(uv.getX(a), 0);
+    assert.equal(uv.getX(b), 1);
+  }
+  assert.ok(Math.abs(uv.getY(segments + 1) - .2) < 1e-6);
+});
+
+test('舰壳的吃水饰带与舷侧色调和粗糙度不同，纹理共享且高度不回绕', () => {
+  const maps = surfaceMaps('marineHull'), sample = (texture, y) => {
+    const { width, data } = texture.image;
+    return data[(y * width + 17) * 4];
+  };
+  assert.equal(maps, surfaceMaps('marineHull'));
+  assert.equal(maps.map.wrapT, THREE.ClampToEdgeWrapping);
+  assert.ok(sample(maps.map, 94) > sample(maps.map, 12) + 45);
+  assert.ok(sample(maps.roughnessMap, 94) > sample(maps.roughnessMap, 12) + 30);
+});

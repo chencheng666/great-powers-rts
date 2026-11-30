@@ -1,10 +1,48 @@
 import * as THREE from 'three';
 import { bodyLoft, craftedMaterial, mergeParts } from './model-craft.js';
 
+export const TRANSPORT_WING = Object.freeze({ rootZ: .7, tipZ: 7.7, height: 2.02, thickness: .075 });
+
+// 前后缘共享同一组截面；标记和挂点随翼弦一起后掠。
+export function transportWingX(span, chordFraction) {
+  const relative = (span - TRANSPORT_WING.rootZ) / (TRANSPORT_WING.tipZ - TRANSPORT_WING.rootZ);
+  const leading = THREE.MathUtils.lerp(1.7, -.8, relative);
+  const trailing = THREE.MathUtils.lerp(-1.6, -2.45, relative);
+  return THREE.MathUtils.lerp(leading, trailing, chordFraction);
+}
+
+function transportGlazing(body, station, segments) {
+  const positions = [], indices = [], uv = [];
+  const position = body.attributes.position, normal = body.attributes.normal;
+  const point = new THREE.Vector3(), outward = new THREE.Vector3(), contribution = new THREE.Vector3();
+  for (let col = 8; col < 20; col++) {
+    if (col === 13 || col === 14) continue;
+    const a = station * (segments + 1) + col, b = a + segments + 1;
+    const start = positions.length / 3;
+    // 原放样四边形的分界线为 u=v。按这条线裁出玻璃，再沿外法线略抬以避免闪烁。
+    for (const [u,v] of [[.08,0],[.92,0],[.92,.92],[.92,1],[.08,1],[.08,.08]]) {
+      const triangle = u >= v ? [[a,1-u],[b,u-v],[b+1,v]] : [[a,1-v],[a+1,v-u],[b+1,u]];
+      point.set(0,0,0); outward.set(0,0,0);
+      for (const [vertex, weight] of triangle) {
+        point.addScaledVector(contribution.fromBufferAttribute(position,vertex),weight);
+        outward.addScaledVector(contribution.fromBufferAttribute(normal,vertex),weight);
+      }
+      point.addScaledVector(outward.normalize(),.007);
+      positions.push(point.x,point.y,point.z); uv.push(u,(col+v)/segments);
+    }
+    for (const i of [0,1,2,0,2,5,5,2,3,5,3,4]) indices.push(start+i);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices); geometry.computeVertexNormals();
+  return geometry;
+}
+
 // 原创外形表达：运输机采用高翼、四发与T形尾翼；中国制空机采用鸭翼和双垂尾。
 export function createModernAircraft(type) {
   const transport = type !== 'fighter_china', root = new THREE.Group(); root.name = type;
-  const shell = craftedMaterial('航空涂层', transport ? '#a5adb0' : '#77858b', 'coating', .57, .27);
+  const shell = craftedMaterial('航空涂层', transport ? '#a5adb0' : '#77858b', transport ? 'aircraft' : 'coating', .57, .27);
   const dark = craftedMaterial('发动机与轮舱', '#263137', 'rubber', .86, .1);
   const metal = craftedMaterial('喷口金属', '#6f797c', 'coating', .43, .7);
   const glass = new THREE.MeshPhysicalMaterial({name:'座舱玻璃',color:'#487789',roughness:.13,metalness:.1,clearcoat:1});
@@ -14,19 +52,45 @@ export function createModernAircraft(type) {
     const shape=new THREE.Shape();points.forEach(([x,z],i)=>i?shape.lineTo(x,z):shape.moveTo(x,z));shape.closePath();
     const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});g.rotateX(Math.PI/2);g.translate(0,y,0);return add(g,material,[0,0,0]);
   };
+  const engineDetail = new THREE.Group();
+  if (transport) {
+    engineDetail.name = '运输机近景风扇';
+    engineDetail.userData.openAssetLOD = 'near';
+    root.userData.openAsset = 'procedural-transport';
+    root.add(engineDetail);
+  }
   const sections=transport?[[-7,.08,.08],[-5.6,.43,.6],[-3.6,1,1.1],[2.5,1.08,1.12],[4.6,.78,.95],[5.8,.45,.64],[6.6,.07,.12]]:[[-4.5,.12,.43],[-3.7,.36,.62],[-1,.48,.7],[1.3,.38,.46],[3.3,.2,.28],[4.8,.025,.035]];
   const body=bodyLoft(sections,28);body.rotateZ(-Math.PI/2);body.translate(0,transport?1.15:.55,0);add(body,shell,[0,0,0]);
   for(const s of [-1,1]) {
     if(transport){
-      plane([[1.7,s*.7],[-.8,s*7.7],[-2.45,s*7.7],[-1.6,s*.7]],2.02);
+      const wing = TRANSPORT_WING;
+      plane([[wing.rootZ,0],[wing.tipZ,0],[wing.tipZ,1],[wing.rootZ,1]].map(([span,chord]) =>
+        [transportWingX(span,chord),s*span]),wing.height,shell,wing.thickness);
       plane([[-4.9,s*.15],[-6.6,s*3.05],[-7.3,s*3.05],[-6.7,s*.15]],3.9);
       for(const z of [3.1,5.5]){
-        add(new THREE.BoxGeometry(.8,.65,.12),shell,[-.8,1.55,s*z]);
-        add(new THREE.CylinderGeometry(.34,.39,1.7,20),shell,[.05,1.14,s*z],[0,0,-Math.PI/2]);
-        add(new THREE.TorusGeometry(.27,.07,8,20),metal,[.93,1.14,s*z],[0,Math.PI/2,0]);
-        add(new THREE.CircleGeometry(.25,20),dark,[.94,1.14,s*z],[0,Math.PI/2,0]);
+        add(new THREE.BoxGeometry(.8,.8,.12),shell,[-.8,1.57,s*z]);
+        add(new THREE.CylinderGeometry(.34,.39,1.7,16,1,true),shell,[.05,1.14,s*z],[0,0,-Math.PI/2]);
+        // 短截面回转成进气唇口，深处放暗面。只在近景补风扇，避免用高细分圆环填平进气口。
+        const profile = [[.34,0], [.34,.045], [.287,.087], [.249,.064], [.236,-.085]];
+        const rim = new THREE.LatheGeometry(profile.map(([r,y]) => new THREE.Vector2(r,y)),16);
+        add(rim,metal,[.9,1.14,s*z],[0,0,-Math.PI/2]);
+        add(new THREE.CircleGeometry(.25,16),dark,[.814,1.14,s*z],[0,Math.PI/2,0]);
+        add(new THREE.CircleGeometry(.39,16),dark,[-.801,1.14,s*z],[0,-Math.PI/2,0]);
+        const blades = [], bladeUV = [];
+        for (let i = 0; i < 8; i++) {
+          const angle = i * Math.PI / 4;
+          for (const [radius, sweep] of [[.045,0], [.226,.12], [.194,.44]]) {
+            const y = Math.cos(angle + sweep) * radius, across = Math.sin(angle + sweep) * radius;
+            blades.push(.822, 1.14 + y, s*z + across);
+            bladeUV.push(.5 + y * 2, .5 + across * 2);
+          }
+        }
+        const fan = new THREE.BufferGeometry();
+        fan.setAttribute('position',new THREE.Float32BufferAttribute(blades,3));
+        fan.setAttribute('uv',new THREE.Float32BufferAttribute(bladeUV,2));
+        fan.computeVertexNormals();
+        engineDetail.add(new THREE.Mesh(fan,metal));
       }
-      add(new THREE.BoxGeometry(1.25,.27,.055),glass,[5.12,1.79,s*.54],[0,s*-.35,0]);
       add(new THREE.BoxGeometry(2.4,.12,.035),team,[-1.7,1.28,s*1.12]);
     }else{
       plane([[.8,s*.55],[-2.65,s*3.65],[-4.05,s*2.6],[-3.2,s*.55]],.62);
@@ -40,6 +104,13 @@ export function createModernAircraft(type) {
     }
   }
   if(transport){
+    add(transportGlazing(body,4,28),glass,[0,0,0]);
+    for (const [section, direction] of [[sections[0], -1], [sections.at(-1), 1]]) {
+      const [x, vertical, horizontal] = section;
+      const cap = new THREE.CircleGeometry(1,28);
+      cap.scale(horizontal,vertical,1);
+      add(cap,shell,[x,1.15,0],[0,direction*Math.PI/2,0]);
+    }
     const fin=new THREE.Shape();fin.moveTo(-6.6,1.3);fin.lineTo(-6.7,3.95);fin.lineTo(-5.7,3.95);fin.lineTo(-4.6,1.3);fin.closePath();
     add(new THREE.ExtrudeGeometry(fin,{depth:.12,bevelEnabled:false}),shell,[0,0,-.06]);
     add(new THREE.BoxGeometry(1.8,.08,1.2),dark,[-4.3,.49,0],[0,0,-.12]);

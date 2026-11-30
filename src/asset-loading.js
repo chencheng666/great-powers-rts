@@ -19,8 +19,16 @@ export function createAssetLoader({ concurrency = 4, attempts = 3, wait = ms => 
         if (attempt + 1 < attempts) await wait(500 * (attempt + 1));
       }
     }
-    const file = url.split('/').pop().split('?')[0];
-    const error = new Error(`${file}：${cause?.message || '网络中断或图片解码失败，请检查连接后重试'}`, { cause });
+    // 离线版直接内嵌资源，解码失败时不要把整段编码当作文件名放进提示框。
+    if (url.startsWith('data:')) {
+      const kind = url.startsWith('data:image/') ? '图片' : '素材';
+      const error = new Error(`离线包中的${kind}未能解码，请重新解压完整离线包后重试`);
+      error.code = 'embedded-decode';
+      throw error;
+    }
+    const file = url.split(/[?#]/, 1)[0].split('/').pop().slice(0, 120);
+    const detail = (typeof cause?.message === 'string' && cause.message.slice(0, 180)) || '网络中断或图片解码失败，请检查连接后重试';
+    const error = new Error(`${file}：${detail}`, { cause });
     error.assetFile = file;
     throw error;
   };

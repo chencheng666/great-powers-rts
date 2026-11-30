@@ -84,22 +84,31 @@ export function refineNavalHull(model, name) {
     for(const child of [...model.children])details.add(child);details.scale.z=-1;model.add(details);
   }
   const [stern, bow, width, bottom, top, deck] = HULLS[name], group = new THREE.Group(); group.name = '连续曲面舰体';
-  const shell = craftedMaterial('海军船壳', '#89979f', 'coating', .65, .34);
-  const plate = craftedMaterial('海军甲板', '#58656c', 'coating', .84, .18);
-  const add = (inset, low, high, material) => {
-    const g = new THREE.ExtrudeGeometry(hullOutline(stern, bow, width, inset), { depth: high - low, bevelEnabled: true, bevelThickness: .025, bevelSize: .055, bevelSegments: 3, steps: 1, curveSegments: 18 });
-    g.rotateX(-Math.PI / 2); g.translate(0, low, 0);
-    group.add(new THREE.Mesh(g, material));
-  };
+  const shell = craftedMaterial('海军船壳', '#89979f', 'marineHull', .65, .34);
   group.add(new THREE.Mesh(navalHullShell(stern,bow,width,bottom,top),shell));
-  // 顶盖单独保留平面法线，圆滑舷侧不会把甲板边缘抹成鼓包。
-  const cap=new THREE.ShapeGeometry(hullOutline(stern,bow,width),12);cap.rotateX(-Math.PI/2);cap.translate(0,top,0);
-  group.add(new THREE.Mesh(cap,shell));
-  const keel=new THREE.ShapeGeometry(hullOutline(stern,bow,width),12),center=(stern+bow)/2;
-  keel.rotateX(Math.PI/2);keel.translate(-center,0,0);keel.scale(.9,1,.54);keel.translate(center,bottom,0);
-  group.add(new THREE.Mesh(keel,shell));
-  // 航母使用独立轮廓甲板，其他舰型沿用连续曲面主甲板。
-  if (name !== 'carrier') add(.1, top, deck, plate);
+
+  // 顶盖、舰底使用各自高度处的涂层，同一张船壳纹理在舷侧完整展开。
+  const outline = hullOutline(stern, bow, width), center = (stern + bow) / 2;
+  for (const isTop of [true, false]) {
+    const cap = new THREE.ShapeGeometry(outline, 12);
+    const uv = cap.attributes.uv, position = cap.attributes.position;
+    for (let i = 0; i < uv.count; i++) {
+      const across = position.getY(i) / width + .5;
+      uv.setXY(i, (position.getX(i) - stern) / (bow - stern), (isTop ? .86 : .02) + .08 * across);
+    }
+    cap.rotateX(isTop ? -Math.PI / 2 : Math.PI / 2);
+    if (!isTop) { cap.translate(-center, 0, 0); cap.scale(.9, 1, .54); cap.translate(center, 0, 0); }
+    cap.translate(0, isTop ? top : bottom, 0);
+    group.add(new THREE.Mesh(cap, shell));
+  }
+  if (name !== 'carrier') {
+    // 薄甲板的反光边只需一圈倒角；船壳轮廓独立保持精度。
+    const deckShape = new THREE.ExtrudeGeometry(hullOutline(stern, bow, width, .1), {
+      depth: deck - top, bevelThickness: .025, bevelSize: .055, bevelSegments: 1, steps: 1, curveSegments: 8
+    });
+    deckShape.rotateX(-Math.PI / 2); deckShape.translate(0, top, 0);
+    group.add(new THREE.Mesh(deckShape, craftedMaterial('海军甲板', '#58656c', 'deck', .84, .18)));
+  }
   else model.add(createCarrierDeck());
   model.add(mergeParts(group)); model.userData.navalHullVersion = 2; return model;
 }

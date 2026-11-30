@@ -9,20 +9,23 @@ const release = process.argv[2];
 const sitePages = process.argv.includes('--site-pages');
 const offline = process.argv.includes('--offline');
 const utools = process.argv.includes('--utools');
+const releaseManifest = process.argv.includes('--release-manifest');
 if (!/^[0-9A-Za-z-]+$/.test(release || '')) throw new Error('请提供合法的前端发布编号');
 const stage = await mkdtemp(join(tmpdir(), 'great-powers-frontend-'));
 try {
   await mkdir(join(stage, 'assets')); await mkdir(join(root, 'releases'), { recursive: true });
   await copyFile(join(dist, 'index.html'), join(stage, 'index.html'));
-  const names = await readdir(join(dist, 'assets')), checksums = [];
-  for (const name of names.sort()) {
-    if (!/^[0-9A-Za-z_.-]+$/.test(name)) throw new Error('构建资源名不符合发布约束');
+  const entries = await readdir(join(dist, 'assets'), { withFileTypes: true }), checksums = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const { name } = entry;
+    if (entry.isDirectory() && name === 'licenses') continue;
+    if (!entry.isFile() || !/^[0-9A-Za-z_.-]+$/.test(name)) throw new Error('构建资源名不符合发布约束');
     const content = await readFile(join(dist, 'assets', name));
     checksums.push(`${createHash('sha256').update(content).digest('hex')}  assets/${name}`);
     // 本轮仅改前端代码，媒体文件由哈希校验确认服务器已有，避免重复上传。
-    if (/\.(js|css)$/.test(name)||/^official-.*\.(svg|png|webp)$/.test(name)||/^battle-library-[0-9A-Za-z_-]+\.glb$/.test(name)) await copyFile(join(dist, 'assets', name), join(stage, 'assets', name));
+    if (/\.(js|css)$/.test(name)||/^battle-montage-vp8-[0-9A-Za-z_-]+\.webm$/.test(name)||/^official-.*\.(svg|png|webp)$/.test(name)||/^THIRD-PARTY-ASSETS-[0-9A-Za-z_-]+\.txt$/.test(name)||/^battle-library-[0-9A-Za-z_-]+\.glb$/.test(name)) await copyFile(join(dist, 'assets', name), join(stage, 'assets', name));
   }
-  const pages = ['index.html', ...(sitePages ? ['official/index.html', 'downloads/index.html'] : []), ...(offline || utools ? ['downloads/manifest.json'] : []), ...(utools ? ['utools/privacy/index.html'] : [])];
+  const pages = ['index.html', ...(releaseManifest ? ['release.json'] : []), 'assets/licenses/third-party-assets.txt', 'official/third-party-assets.txt', ...(sitePages ? ['official/index.html', 'official/site.js', 'downloads/index.html'] : []), ...(offline || utools ? ['downloads/manifest.json'] : []), ...(utools ? ['utools/privacy/index.html'] : [])];
   if (offline || utools) {
     const manifest = JSON.parse(await readFile(join(dist, 'downloads/manifest.json'), 'utf8'));
     const wanted = [offline && { name: manifest.offlineFile, extension: 'zip' }, utools && { name: manifest.utoolsFile, extension: 'upxs' }].filter(Boolean);

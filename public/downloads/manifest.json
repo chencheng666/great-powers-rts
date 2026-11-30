@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261130-terrain-fleet-r1.zip",
+      "label": "4.0.1 · 地形与舰队画面更新 · 免安装离线单机 ZIP",
+      "size": 67452657,
+      "sha256": "6aac0825766809f3c5c0a1a548120353d48b9fc7c5acfb57b3393c181863e6e6",
+      "status": "包含潮汐海峡、雪岭地貌与地图视野修整、舰机模型和图形恢复修复。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1.zip",
       "label": "4.0.1 · 雪岭远征 · 免安装离线单机 ZIP",
       "size": 66767399,
@@ -1153,7 +1160,7 @@
     }
   ],
   "webReleaseTag": "v4.0.1",
-  "updatedAt": "2026-11-18T01:25:17.578490+00:00",
+  "updatedAt": "2026-11-30T01:12:16.190150+00:00",
   "archiveTags": [
     "v4.0.0",
     "v3.9.2",
@@ -1171,8 +1178,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1.zip",
-  "webBuild": "20261118-fieldcraft-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261130-terrain-fleet-r1.zip",
+  "webBuild": "20261130-terrain-fleet-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"
