@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
-import { craftedMaterial, mergeParts } from './model-craft.js';
+import { roundedPart, craftedMaterial, mergeParts } from './model-craft.js';
 import { createMovingTracks } from './track-motion.js';
 import { refineNavalHull, refineNavalWeapons } from './naval-presentation.js';
 
@@ -9,7 +9,7 @@ function tools(root) {
     const part = new THREE.Mesh(geometry, material); part.position.set(...position);
     if (rotation) part.rotation.set(...rotation); parent.add(part); return part;
   };
-  const box = (parent, material, position, size, rotation) => mesh(parent, new THREE.BoxGeometry(...size), material, position, rotation);
+  const box = (parent, material, position, size, rotation) => mesh(parent, Math.min(...size)>.12 ? roundedPart(size,.055) : new THREE.BoxGeometry(...size), material, position, rotation);
   const beam = (parent, material, from, to, radius = .025, segments = 8) => {
     const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
     const part = mesh(parent, new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), segments), material, a.clone().add(b).multiplyScalar(.5).toArray());

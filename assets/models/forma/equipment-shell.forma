@@ -1,0 +1,1 @@
+shell = box(1,1,1) | bevel(all,0.125,segs=1)

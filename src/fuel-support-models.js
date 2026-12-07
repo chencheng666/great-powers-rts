@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createModernAircraft, TRANSPORT_WING, transportWingX } from './aircraft-models.js';
-import { craftedMaterial, mergeParts } from './model-craft.js';
+import { roundedPart, craftedMaterial, mergeParts } from './model-craft.js';
 
 export function createFuelSupportModel(type) {
   const air=type==='tanker',root=air?createModernAircraft('airlift'):new THREE.Group();root.name=type;
@@ -34,7 +34,7 @@ export function createFuelSupportModel(type) {
     const shape=new THREE.Shape();[[-12,-3.2],[8,-3.2],[12.5,-1.4],[14,0],[12.5,1.4],[8,3.2],[-12,3.2]].forEach(([x,z],i)=>i?shape.lineTo(x,z):shape.moveTo(x,z));shape.closePath();
     const hull=new THREE.ExtrudeGeometry(shape,{depth:2.5,bevelEnabled:true,bevelSegments:1,steps:1,bevelSize:.3,bevelThickness:.3});hull.rotateX(-Math.PI/2);add(hull,steel,0,.25,0);
     add(new THREE.BoxGeometry(20,.25,5.9),deck,-1,3.05,0);
-    add(new THREE.BoxGeometry(4.2,3.2,4.8),steel,-7,4.7,0);add(new THREE.BoxGeometry(.06,.7,4.3),dark,-4.87,5.45,0);
+    add(roundedPart([4.2,3.2,4.8],.18),steel,-7,4.7,0);add(new THREE.BoxGeometry(.06,.7,4.3),dark,-4.87,5.45,0);
     add(new THREE.BoxGeometry(5.8,.18,5.4),steel,-7,6.4,0);
     for(const x of [-.5,5.5])for(const side of [-1,1]){
       add(new THREE.CylinderGeometry(.78,.78,4.4,14),steel,x,4,side*1.55,[0,0,Math.PI/2]);

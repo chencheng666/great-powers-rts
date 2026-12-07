@@ -1,0 +1,4 @@
+body = box(100,41,40) | bevel(vertical,2) | move(0,0,20) | mat("enamel",color=(0.42,0.56,0.56))
+rail = box(100,43,2) | move(0,0,39) | mat("rim",color=(0.61,0.68,0.64))
+ribs = box(2,43,35) | move(-45,0,20) | pattern_linear(10,step=(10,0,0)) | mat("rib",color=(0.48,0.61,0.60))
+doors = box(1.4,1.4,34) | move(50,-10,19) | pattern_linear(2,step=(0,20,0)) | mat("lock",color=(0.73,0.75,0.7))

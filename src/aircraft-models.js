@@ -1,3 +1,4 @@
+import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 import { bodyLoft, craftedMaterial, mergeParts } from './model-craft.js';
 
@@ -68,7 +69,7 @@ export function createModernAircraft(type) {
         [transportWingX(span,chord),s*span]),wing.height,shell,wing.thickness);
       plane([[-4.9,s*.15],[-6.6,s*3.05],[-7.3,s*3.05],[-6.7,s*.15]],3.9);
       for(const z of [3.1,5.5]){
-        add(new THREE.BoxGeometry(.8,.8,.12),shell,[-.8,1.57,s*z]);
+        add(formaGeometry('airframe-fairing').scale(.8,.8,.12),shell,[-.8,1.57,s*z]);
         add(new THREE.CylinderGeometry(.34,.39,1.7,16,1,true),shell,[.05,1.14,s*z],[0,0,-Math.PI/2]);
         // 短截面回转成进气唇口，深处放暗面。只在近景补风扇，避免用高细分圆环填平进气口。
         const profile = [[.34,0], [.34,.045], [.287,.087], [.249,.064], [.236,-.085]];

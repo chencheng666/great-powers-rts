@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { navalHullShell } from './naval-presentation.js';
-import { craftedMaterial, mergeParts } from './model-craft.js';
+import { roundedPart, craftedMaterial, mergeParts } from './model-craft.js';
 
 // 舰艏沿 +X。标线、舰岛和救生筏按同一甲板宽度布置，舷外仅保留实际伸出的构件。
 export function createAmphibiousModel() {
@@ -19,7 +19,7 @@ export function createAmphibiousModel() {
   root.add(detail);
 
   function box(material, w, h, d, x, y, z, parent = root) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    const mesh = new THREE.Mesh(Math.min(w,h,d)>.22 ? roundedPart([w,h,d],.07) : new THREE.BoxGeometry(w,h,d), material);
     mesh.position.set(x, y, z);
     parent.add(mesh);
   }

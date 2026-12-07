@@ -1,0 +1,4 @@
+walls = box(62,100,38) | bevel(vertical,2) | move(0,0,19) | mat("wall",color=(0.58,0.62,0.55))
+roof = extrude2d([(-33,37),(0,49),(33,37),(33,40),(0,52),(-33,40)],-52,52) | rot(90,0,0) | mat("roof",color=(0.37,0.45,0.47))
+shutters = box(63,19,21) | move(0,-30,12) | pattern_linear(3,step=(0,30,0)) | mat("door",color=(0.32,0.39,0.40))
+lintels = box(65,22,2) | move(0,-30,24) | pattern_linear(3,step=(0,30,0)) | mat("trim",color=(0.70,0.66,0.49))

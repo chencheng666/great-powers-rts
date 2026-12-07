@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeParts, craftedMaterial } from './model-craft.js';
+import { roundedPart, mergeParts, craftedMaterial } from './model-craft.js';
 import { landscapeNoise, geologicalNoiseGLSL } from './terrain-materials.js';
 
 const noise=(x,y=1)=>{const v=Math.sin(x*127.1+y*311.7)*43758.5453;return v-Math.floor(v);};
@@ -68,7 +68,7 @@ export function createTheaterScenery(game,track,elevation) {
   const entries=[];
   const materials={wall:track(craftedMaterial('墙体混凝土','#89938e','coating',.92,.05)),roof:track(craftedMaterial('屋面金属','#566969','coating',.65,.4)),glass:track(new THREE.MeshStandardMaterial({color:'#314c54',roughness:.25,metalness:.5})),rubble:track(craftedMaterial('遗址碎石','#646765','coating',1,0)),warning:track(new THREE.MeshStandardMaterial({color:'#d9bf76',roughness:.8}))};
   const group=(x,y,entityId)=>{const g=new THREE.Group();g.position.set(x,elevation(x,y),y);entries.push({group:g,x,y,entityId});return g;};
-  const part=(g,size,pos,kind='wall',angle=0)=>{const geometry=new THREE.BoxGeometry(...size);const m=new THREE.Mesh(geometry,materials[kind]);m.position.set(...pos);m.rotation.y=angle;m.castShadow=m.receiveShadow=true;g.add(m);};
+  const part=(g,size,pos,kind='wall',angle=0)=>{const geometry=kind==='wall' || kind==='rubble' ? roundedPart(size,kind==='wall'?1.4:2) : new THREE.BoxGeometry(...size);const m=new THREE.Mesh(geometry,materials[kind]);m.position.set(...pos);m.rotation.y=angle;m.castShadow=m.receiveShadow=true;g.add(m);};
   for(const center of game.map.settlements||[])for(let i=0;i<6;i++){
     const x=center.x+(i%3)*135-150,y=center.y+Math.floor(i/3)*160-100,g=group(x,y),h=22+(i%3)*9;
     part(g,[65,h,45],[0,h/2,0]);part(g,[73,4,52],[0,h+2,0],'roof');part(g,[17,5,12],[-14,h+6,5],'roof');

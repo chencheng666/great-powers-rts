@@ -1,3 +1,4 @@
+import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 
 // 原创游戏几何，不使用其他游戏模型，也不代表真实航天器或武器参数。
@@ -9,11 +10,11 @@ export function createSpaceAircraft(type) {
   const glow = new THREE.MeshStandardMaterial({ color: '#f3c787', emissive: '#eaae61', emissiveIntensity: .75 });
   const mesh = (geometry, material, x, y, z, rotation = null) => { const m = new THREE.Mesh(geometry, material); m.position.set(x, y, z); if (rotation) m.rotation.set(...rotation); m.castShadow = true; m.receiveShadow = true; model.add(m); return m; };
   const heavy = ['bomber', 'airlift', 'freightPlane'].includes(type), length = heavy ? 9.4 : 7.5;
-  mesh(new THREE.CapsuleGeometry(heavy ? .8 : .54, length - 2, 6, 16), shell, 0, .65, 0, [0, 0, -Math.PI / 2]);
+  mesh(formaGeometry('space-nacelle').scale(heavy?1.6:1.08,length-2+(heavy?1.6:1.08),heavy?1.6:1.08), shell, 0, .65, 0, [0, 0, -Math.PI / 2]);
   const nose = mesh(new THREE.ConeGeometry(heavy ? .8 : .54, 1.8, 16), dark, length / 2, .65, 0, [0, 0, -Math.PI / 2]); nose.scale.z = .7;
   for (const z of [-1, 1]) {
     mesh(new THREE.BoxGeometry(heavy ? 5.2 : 3.8, .34, .8), dark, -.8, .5, z * (heavy ? 1.9 : 1.2));
-    mesh(new THREE.CapsuleGeometry(.33, heavy ? 4.8 : 3.5, 4, 12), shell, -1.3, .4, z * (heavy ? 2.3 : 1.6), [0, 0, -Math.PI / 2]);
+    mesh(formaGeometry('space-nacelle').scale(.66,heavy?5.46:4.16,.66), shell, -1.3, .4, z * (heavy ? 2.3 : 1.6), [0, 0, -Math.PI / 2]);
     mesh(new THREE.CylinderGeometry(.38, .23, .42, 12), dark, -length / 2, .4, z * (heavy ? 2.3 : 1.6), [0, 0, Math.PI / 2]);
     mesh(new THREE.CylinderGeometry(.24, .18, .12, 12), glow, -length / 2 - .26, .4, z * (heavy ? 2.3 : 1.6), [0, 0, Math.PI / 2]);
     for (const x of [-2.7, -.8, 1.1]) {

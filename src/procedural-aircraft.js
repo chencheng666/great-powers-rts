@@ -1,3 +1,4 @@
+import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 import { bodyLoft, mergeParts } from './model-craft.js';
 import { finishAirframe } from './airframe-finish.js';
@@ -30,7 +31,7 @@ function airframe(name, detail, parked = false) {
     geometry.rotateX(-Math.PI/2);geometry.translate(0,height,0);return add(geometry,material);
   };
   const tube=(radius,length,position,material=dark)=>add(new THREE.CylinderGeometry(radius,radius*.94,length,detail?18:10),material,position,[0,0,Math.PI/2]);
-  const panel=(size,position,material=dark,rotation)=>add(new THREE.BoxGeometry(...size),material,position,rotation);
+  const panel=(size,position,material=dark,rotation)=>add(detail && Math.min(...size)>.075 ? formaGeometry('airframe-fairing').scale(...size) : new THREE.BoxGeometry(...size),material,position,rotation);
   const fin=(side,x=-3.5,height=1.8,offset=.68)=>{
     const shape=new THREE.Shape();shape.moveTo(x-.8,.6);shape.lineTo(x-.45,height);shape.lineTo(x+.35,height+.12);shape.lineTo(x+.8,.6);shape.closePath();
     add(new THREE.ExtrudeGeometry(shape,{depth:.07,bevelEnabled:false}),paint,[0,0,side*offset],[side*.28,0,0]);

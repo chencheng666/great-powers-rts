@@ -42,6 +42,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
+import { formaScenery } from './forma-world.js';
 import { mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
 import { realisticEffects } from './realistic-fx.js';
@@ -566,12 +567,12 @@ export class Renderer {
     this.createFoliage(points.tree);
     if(this.game.map.snowToSea)this.createWetlandReeds(forbidden);
     this.createNatureProps(points.tree);
-    const variants=this.game.map.future?[null]:NATURE_ROCKS;
+    const snowMap=!!this.game.map.snowToSea;
+    const variants=this.game.map.future?[null]:snowMap?[...NATURE_ROCKS,'snow']:NATURE_ROCKS;
     for(const [variant,name]of variants.entries()){
-      const transforms=points.rock.filter((p,i)=>i%variants.length===variant);if(!transforms.length)continue;
-      const geometry=this.track(this.game.map.future?new THREE.IcosahedronGeometry(.7,3):createRockLandform(variant));
-      const material=this.track(this.game.map.future?new THREE.MeshStandardMaterial({color:'#555b63',roughness:.96}):createRockMaterial(this.game.map.climate==='cold'));
-      if(this.game.map.future){const vertices=geometry.attributes.position;for(let n=0;n<vertices.count;n++){const x=vertices.getX(n),y=vertices.getY(n),z=vertices.getZ(n),shape=.82+hash(Math.round(x*25),Math.round(z*25),Math.round(y*25))*.3;vertices.setXYZ(n,x*shape*1.2,y*shape*.65+.38,z*shape);}geometry.computeVertexNormals();}
+      const transforms=points.rock.filter((p,i)=>(snowMap && p.snow ? 2 : i%(this.game.map.future?1:NATURE_ROCKS.length))===variant);if(!transforms.length)continue;
+      const geometry=this.track(createRockLandform(variant===2?0:variant,this.game.map.future?'lunar':variant===2?'cold':this.game.map.climate));
+      const material=this.track(this.game.map.future?new THREE.MeshStandardMaterial({color:'#555b63',roughness:.96}):createRockMaterial(variant===2 || this.game.map.climate==='cold'));
       const mesh=new THREE.InstancedMesh(geometry,material,transforms.length);mesh.castShadow=true;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       transforms.forEach((point,index)=>{dummy.position.set(point.x,point.heightOffset??this.elevation(point.x,point.z),point.z);dummy.rotation.set(0,point.angle,0);dummy.scale.set(point.scale,point.verticalScale||point.scale,point.scale);dummy.updateMatrix();mesh.setMatrixAt(index,dummy.matrix);});
       this.scene.add(mesh);this.environment.push({mesh,transforms});
@@ -603,12 +604,16 @@ export class Renderer {
     }
     for (const [name, transforms] of groups) {
       const data = SCENERY_MESHES[name];
-      const geometry = this.track(new THREE.BufferGeometry());
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.vertices, 3));
-      geometry.setIndex(data.indices);
-      geometry.computeVertexNormals();
+      const authored = formaScenery(name);
+      const geometry = this.track(authored || new THREE.BufferGeometry());
+      if (!authored) {
+        geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));
+        geometry.setIndex(data.indices);
+        geometry.computeVertexNormals();
+      }
       const material = this.track(new THREE.MeshStandardMaterial({
-        color: data.color, roughness: .9, flatShading: true, side: THREE.DoubleSide
+        color: authored ? 0xffffff : data.color, vertexColors: !!authored,
+        roughness: .9, flatShading: true, side: THREE.DoubleSide
       }));
       const mesh = new THREE.InstancedMesh(geometry, material, transforms.length);
       mesh.name = `战区道具：${name}`;

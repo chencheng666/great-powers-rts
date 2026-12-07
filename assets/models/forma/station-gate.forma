@@ -1,0 +1,4 @@
+feet = box(21,50,7) | move(-39,0,3.5) | pattern_linear(2,step=(78,0,0)) | mat("foot",color=(0.32,0.36,0.43))
+posts = box(14,32,63) | bevel(vertical,3) | move(-39,0,35) | pattern_linear(2,step=(78,0,0)) | mat("wall",color=(0.65,0.69,0.73))
+arch = box(99,36,14) | bevel(vertical,4) | move(0,0,68) | mat("arch",color=(0.45,0.52,0.57))
+signal = box(46,37,3) | move(0,0,68) | mat("signal",color=(0.75,0.89,0.89))

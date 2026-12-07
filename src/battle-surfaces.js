@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { formaGeometry } from './forma-world.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // 世界坐标的低频斑块与细节分开采样；不改变战场高度、寻路和碰撞。
@@ -93,10 +94,10 @@ export function proceduralTreeGeometry(variant) {
   const canopyMaterial=foliageMaterial(leafClusterTexture(),{color:variant%2?'#789b55':'#5f8250',vertexColors:true,alphaTest:.45});
   canopyMaterial.name='程序树冠';
   const trunkMaterial=new THREE.MeshStandardMaterial({name:'树皮',color:'#655442',roughness:1});
-  const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.045,.085,1,7),trunkMaterial);trunk.position.y=.5;group.add(trunk);
+  const trunk=new THREE.Mesh(formaGeometry('tree-stem'),trunkMaterial);group.add(trunk);
   const parts=[];
   const cluster=(x,y,z,width,height,yaw,tilt)=>{
-    const g=new THREE.PlaneGeometry(width,height,2,2);g.rotateX(tilt);g.rotateY(yaw);g.translate(x,y,z);parts.push(g);
+    const g=new THREE.PlaneGeometry(width,height);g.rotateX(tilt);g.rotateY(yaw);g.translate(x,y,z);parts.push(g);
   };
   if(variant%2===0){
     for(let tier=0;tier<6;tier++)for(let branch=0;branch<7;branch++){

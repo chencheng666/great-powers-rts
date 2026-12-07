@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeParts, craftedMaterial } from './model-craft.js';
+import { formaGeometry } from './forma-world.js';
 import { refineAirfieldRunway } from './airfield-presentation.js';
 
 export function createProceduralAirfield() {
@@ -14,10 +15,8 @@ export function createProceduralAirfield() {
   const add=(g,m,pos,rotation)=>{const mesh=new THREE.Mesh(g,m);mesh.position.set(...pos);if(rotation)mesh.rotation.set(...rotation);body.add(mesh);return mesh;};
   const box=(m,pos,size)=>add(new THREE.BoxGeometry(...size),m,pos);
   for(const x of [-2.55,1.1]){
-    const radius=1.48,inner=1.3,base=.3;
-    const shape=new THREE.Shape();shape.moveTo(-radius,0);shape.lineTo(-radius,base);shape.absarc(0,base,radius,Math.PI,0,true);shape.lineTo(radius,0);shape.closePath();
-    const hole=new THREE.Path();hole.moveTo(-inner,0);hole.lineTo(inner,0);hole.lineTo(inner,base);hole.absarc(0,base,inner,0,Math.PI,false);hole.closePath();shape.holes.push(hole);
-    const arch=new THREE.ExtrudeGeometry(shape,{depth:2.8,bevelEnabled:false,curveSegments:12});
+    const radius=1.48;
+    const arch=formaGeometry('hangar-arch').rotateX(Math.PI/2);
     add(arch,roof,[x,.08,-4.1]);
     box(dark,[x,.8,-3.98],[2.58,1.45,.08]);
     box(concrete,[x,.08,-2.7],[3.15,.12,3.0]);

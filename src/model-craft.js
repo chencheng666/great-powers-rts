@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { formaShell } from './forma-world.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const surfaces = new Map();
@@ -82,7 +82,7 @@ export function craftedMaterial(name, color, kind = 'coating', roughness = .75, 
 }
 
 export function roundedPart(size, radius = .035) {
-  return new RoundedBoxGeometry(...size, 1, Math.min(radius, Math.min(...size) * .35));
+  return formaShell(size,radius);
 }
 
 export function bodyLoft(sections, segments = 20) {

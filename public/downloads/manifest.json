@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261207-forma-world-r1.zip",
+      "label": "4.0.1 · 全战区 Forma 画面更新 · 免安装离线单机 ZIP",
+      "size": 67475561,
+      "sha256": "b83303565c12865dc612dd9486c3415a870fbd9267ed7471b7b032f2f7670c57",
+      "status": "Forma 岩架、分叉树干、港区与月面设施覆盖战区场景，机场机库和海陆空单位采用共用程序化构件。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r2.zip",
       "label": "4.0.1 · 潮汐海峡港口与靠泊更新 · 免安装离线单机 ZIP",
       "size": 67458948,
@@ -1192,8 +1199,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r2.zip",
-  "webBuild": "20261207-cai-piers-r2",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261207-forma-world-r1.zip",
+  "webBuild": "20261207-forma-world-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

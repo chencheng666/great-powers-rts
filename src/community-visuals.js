@@ -1,3 +1,4 @@
+import { formaShell } from './forma-world.js';
 import { conformSnowMark } from './snow-ground-field.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -127,7 +128,10 @@ export function createHarbor(weather = material => material, assets = {}) {
   Object.assign(materials.steel,surfaceMaps('armor'));
   Object.assign(materials.dark,surfaceMaps('rubber'));
   Object.assign(materials.panel, surfaceMaps('coating'));
-  const box = (size, position, kind) => add(new THREE.BoxGeometry(...size), position, kind);
+  const box = (size, position, kind) => {
+    const beveled = kind==='panel' && Math.min(...size)>1;
+    add(beveled ? formaShell(size,.075) : new THREE.BoxGeometry(...size), position, kind);
+  };
   const girder = (from,to,width=.1,kind='steel') => {
     const a=new THREE.Vector3(...from),b=new THREE.Vector3(...to),center=a.clone().add(b).multiplyScalar(.5);
     const rotation=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize());

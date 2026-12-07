@@ -1,3 +1,4 @@
+import stoneHeight from './forma-stone-height.json' with {type:'json'};
 import { snowSurface, snowColor } from './snow-to-sea.js';
 import * as THREE from 'three';
 import { islandDistance } from './island-map.js';
@@ -21,17 +22,29 @@ export function landscapeMaterials(){
   if(cached)return cached;
   const size=256,layers=4,count=size*size*layers*4,albedo=new Uint8Array(count),surface=new Uint8Array(count);
   const bases=[[105,112,78],[137,120,95],[115,117,105],[191,177,142]];
+  // 分格随机放置 Forma 岩片。空格和边缘留白让高度纹理可以平铺。
+  const stones=new Float32Array(size*size);
+  for(let row=0;row<8;row++) for(let col=0;col<8;col++){
+    const span=6+Math.floor(hash(col,row)*16), dx=Math.floor(hash(col+7,row)*(32-span)), dy=Math.floor(hash(col,row+11)*(32-span));
+    for(let y=0;y<span;y++) for(let x=0;x<span;x++){
+      const u=Math.floor((x+.5)*32/span), v=Math.floor((y+.5)*32/span);
+      const sample=(row+col)%2 ? stoneHeight[u*32+31-v] : stoneHeight[v*32+u];
+      stones[(row*32+dy+y)*size+col*32+dx+x]=sample/255;
+    }
+  }
+  const exposure=[.08,.16,.30,.045];
   for(let layer=0;layer<layers;layer++){
     const heights=new Float32Array(size*size);
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){
       const a=landscapeNoise(x/32,y/32,8),b=landscapeNoise(x/8+layer*5,y/8,32),c=landscapeNoise(x/2,y/2,128);
       const ridge=1-Math.abs(b*2-1);
       const h=layer===2?a*.45+ridge*.35+c*.2:layer===3?a*.14+b*.12+Math.sin(x*.36+a*4)*.06+c*.12:a*.4+b*.3+c*.3;
-      heights[y*size+x]=h;
+      const chip=stones[y*size+x]*exposure[layer];
+      heights[y*size+x]=h+chip;
       const grain=hash(x+layer*1000,y),mottle=.75+a*.3+b*.13,vein=layer===2?Math.pow(clamp((b-.62)*5),2)*.25:0;
       const i=((layer*size+y)*size+x)*4,base=bases[layer];
-      for(let k=0;k<3;k++)albedo[i+k]=clamp(Math.round(base[k]*(mottle-vein)+(grain-.5)*(layer===3?9:22)),0,255);
-      albedo[i+3]=255;surface[i+2]=layer===3?207+grain*25:layer===2?196+b*48:224+grain*25;surface[i+3]=210+h*45;
+      for(let k=0;k<3;k++)albedo[i+k]=clamp(Math.round(base[k]*(mottle-vein+chip*.38)+(grain-.5)*(layer===3?9:22)),0,255);
+      albedo[i+3]=255;surface[i+2]=layer===3?207+grain*25:layer===2?196+b*48:224+grain*25;surface[i+3]=clamp(210+h*45-chip*18,0,255);
     }
     const height=(x,y)=>heights[((y+size)%size)*size+(x+size)%size];
     for(let y=0;y<size;y++)for(let x=0;x<size;x++){

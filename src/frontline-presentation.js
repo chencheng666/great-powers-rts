@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { riverBanks } from './snow-to-sea.js';
-import { mergeParts, craftedMaterial } from './model-craft.js';
+import { roundedPart, mergeParts, craftedMaterial } from './model-craft.js';
 
 export function createFrontlineWarehouse(){
   const root=new THREE.Group();root.name='frontlineWarehouse';
@@ -8,7 +8,7 @@ export function createFrontlineWarehouse(){
   const dark=new THREE.MeshStandardMaterial({name:'仓门阴影',color:'#354846',roughness:.92});
   const team=new THREE.MeshStandardMaterial({name:'阵营标识',color:'#64d8e4',emissive:'#64d8e4',emissiveIntensity:.18});
   const yellow=new THREE.MeshStandardMaterial({name:'仓库安全线',color:'#d4be78',roughness:.88});
-  const box=(m,size,p,angle=0)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(...size),m);mesh.position.set(...p);mesh.rotation.z=angle;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);};
+  const box=(m,size,p,angle=0)=>{const mesh=new THREE.Mesh(Math.min(...size)>.24 ? roundedPart(size,.07) : new THREE.BoxGeometry(...size),m);mesh.position.set(...p);mesh.rotation.z=angle;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);};
   box(concrete,[7.1,.18,7.2],[0,.12,0]);box(concrete,[5.6,1.8,3.8],[-.35,1.1,-1]);
   for(const side of [-1,1])box(steel,[3.1,.12,4.1],[-.35+side*1.4,2.25,-1],-side*.16);
   for(let x=-2.8;x<2.3;x+=.35)box(steel,[.035,1.7,.035],[x,1.12,.93]);

@@ -1,0 +1,4 @@
+walls = box(100,55,40) | bevel(vertical,2) | move(0,0,20) | mat("panel",color=(0.73,0.75,0.68))
+roof = box(103,59,4) | bevel(vertical,2) | move(0,0,42) | mat("roof",color=(0.39,0.48,0.51))
+windows = box(16,56,13) | move(-31,0,24) | pattern_linear(3,step=(28,0,0)) | mat("glass",color=(0.16,0.30,0.36))
+vent = box(18,13,6) | move(25,5,47) | mat("vent",color=(0.56,0.61,0.60))
