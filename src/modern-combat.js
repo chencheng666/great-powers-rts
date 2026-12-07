@@ -1,4 +1,4 @@
-import { caiServiceBerth } from './cai-berths.js';
+import { caiServiceBerth, caiApproachPoint } from './cai-berths.js';
 import { cargoGrounded } from './cargo-airfield.js';
 import { isLandingShip,unitMissionReady } from './joint-operations.js';
 import { commandEnabled } from './command-doctrines.js';
@@ -329,6 +329,12 @@ export const modernCombat = {
     if (!home) return;
     const berth = naval ? this.shipBerth(u, home) : home;
     const docking = Number.isInteger(berth.slot);
+    const approach = docking && caiApproachPoint(u, berth, home);
+    if (approach) {
+      u.rearmProgress = 0;
+      this.moveUnit(u, this.navalGoal(approach.x,approach.y,unitRadius(u)+10), dt, 14);
+      return;
+    }
     if (distance(u, berth) > (docking ? 22 : naval ? 75 : home.size * .55 + 40)) { u.rearmProgress = 0; this.moveUnit(u, berth, dt, docking ? 14 : naval ? 48 : home.size * .55 + 24); return; }
     if (docking) u.angle = berth.angle;
     if (naval && berth.waiting) { u.rearmProgress = 0; return; }
@@ -345,7 +351,9 @@ export const modernCombat = {
       this.restoreCombatOrder(u);
       if (naval && !u.order) {
         // 空闲舰艇离开整备泊位，给后续伤舰留下进港空间。
-        const goal = this.navalGoal(berth.x + (u.owner ? -1 : 1) * 300, home.y + (u.id % 5 - 2) * 210, unitRadius(u));
+        const goal = docking
+          ? this.navalGoal(berth.x+Math.cos(berth.angle)*200,berth.y+Math.sin(berth.angle)*200,unitRadius(u))
+          : this.navalGoal(berth.x + (u.owner ? -1 : 1) * 300, home.y + (u.id % 5 - 2) * 210, unitRadius(u));
         const exit=this.findSpawn(goal.x,goal.y,u.type);
         u.order=exit?{type:'move',...exit}:null;
         u.path = []; u.pathTimer = 0;

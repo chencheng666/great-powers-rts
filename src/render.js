@@ -1359,7 +1359,10 @@ export class Renderer {
         entry.cargoLoad??=entry.model.getObjectByName('cargo_load');
         if(entry.cargoLoad)entry.cargoLoad.visible=(entity.freight?.value??900)>0;
       }
-      if(entry.support)entry.support.visible=visible;
+      if(entry.support) {
+        entry.support.visible=visible;
+        if(visible) entry.support.userData?.updateBerths?.(this.game,now);
+      }
       animateFacility(entry.model, entity, this.game);
       if (!this.game.map.future && AIRCRAFT_LENGTHS[entity.type]) {
         const cruise = aircraftCruiseHeight(entity.type, UNITS[entity.type].tags, false, entry.model.userData.tandemRotors);

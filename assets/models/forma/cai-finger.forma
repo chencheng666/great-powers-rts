@@ -3,3 +3,5 @@ fenders = box(17, 4, 9) | move(-78, 20, -2) | pattern_linear(4, step=(52,0,0)) |
 stripe = box(200, 3, 0.4) | move(0, 12, 3.6) | mat("paint", color=(0.97,0.68,0.15))
 cleats = box(11, 5, 4) | move(-80, 5, 5) | pattern_linear(3, step=(75,0,0)) | mat("iron", color=(0.12,0.16,0.18))
 piles = box(9, 28, 16) | move(-89,0,-8) | pattern_linear(3, step=(90,0,0)) | mat("pile", color=(0.26,0.30,0.30))
+cap = box(7,38,2) | bevel(vertical,1) | move(111,0,3.8) | mat("nose",color=(0.87,0.73,0.42))
+bumper = box(9,32,7) | bevel(vertical,2) | move(113,0,-1) | mat("rubber",color=(0.04,0.06,0.07))

@@ -1,7 +1,32 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import mesh from './cai-pier-mesh.json' with { type: 'json' };
-import { caiBerthLayout } from './cai-berths.js';
+import fingerMesh from './cai-pier-mesh.json' with { type: 'json' };
+import quayMesh from './cai-quay-mesh.json' with { type: 'json' };
+import { caiBerthLayout, harborPoint, caiBerthStates } from './cai-berths.js';
+
+function repeatedPart(data, material, count, track) {
+  const geometry = track(new THREE.BufferGeometry());
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(data.normals, 3));
+  geometry.setAttribute('color', new THREE.Uint8BufferAttribute(data.colors, 3, true));
+  geometry.setIndex(data.indices);
+  const part = track(new THREE.InstancedMesh(geometry, material, count));
+  part.receiveShadow = true;
+  return part;
+}
+
+const signColors = {空闲:'#214652', 进港:'#794713', 靠泊:'#15513f'};
+function paintSign(ctx, slot, status) {
+  const x = 128 * slot;
+  ctx.fillStyle = signColors[status];
+  ctx.fillRect(x,0,128,64);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#fff8d9';
+  ctx.font = 'bold 48px sans-serif';
+  ctx.fillText(String(slot+1).padStart(2,'0'),x+5,33);
+  ctx.font = 'bold 26px sans-serif';
+  ctx.fillText(status,x+70,34);
+}
 
 export function createCaiPiers(home, harbor, track) {
   const root = new THREE.Group();
@@ -9,47 +34,44 @@ export function createCaiPiers(home, harbor, track) {
   root.position.set(home.x, 0, home.y);
   root.rotation.y = -harbor.angle;
   const slots = caiBerthLayout(harbor);
-  const shape = track(new THREE.BufferGeometry());
-  shape.setAttribute('position',new THREE.Float32BufferAttribute(mesh.positions,3));
-  shape.setAttribute('normal',new THREE.Float32BufferAttribute(mesh.normals,3));
-  shape.setAttribute('color',new THREE.Uint8BufferAttribute(mesh.colors,3,true));
-  shape.setIndex(mesh.indices);
-  const fingers = track(new THREE.InstancedMesh(shape,track(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86})),slots.length));
-  const apron = new THREE.Mesh(track(new THREE.BoxGeometry(68,8,slots.at(-1).pierAcross-slots[0].pierAcross+40)),
-    track(new THREE.MeshStandardMaterial({color:0x878e87,roughness:.93})));
-  apron.position.set(72,3,(slots.at(-1).pierAcross+slots[0].pierAcross)/2);
-  const pavement = document.createElement('canvas');
-  pavement.width=96; pavement.height=128;
-  const road=pavement.getContext('2d');
-  road.fillStyle='#adb1a9';road.fillRect(0,0,96,128);
-  road.fillStyle='#797f7b';road.fillRect(0,0,96,2);
-  road.fillStyle='#d8c17b';road.fillRect(5,0,2,128);road.fillRect(89,0,2,128);
-  road.fillStyle='#e2dfca';road.fillRect(47,24,2,49);
-  const surface=track(new THREE.CanvasTexture(pavement));
-  surface.colorSpace=THREE.SRGBColorSpace;surface.wrapT=THREE.RepeatWrapping;
-  surface.repeat.y=slots.length * 2;apron.material.map=surface;
-  root.add(apron,fingers);
-  fingers.receiveShadow = apron.receiveShadow = true;
-
-  // 一张编号图集和一个网格画完所有号码，远景不会按泊位增加绘制次数。
+  const material = track(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.86}));
+  const fingers = repeatedPart(fingerMesh, material, slots.length, track);
+  const quay = repeatedPart(quayMesh, material, slots.length, track);
   const canvas = document.createElement('canvas');
-  canvas.width = 96 * slots.length; canvas.height = 64;
+  canvas.width = 128 * slots.length; canvas.height = 64;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle='#203f49';ctx.fillRect(0,0,canvas.width,64);
-  ctx.fillStyle='#fff5c8';ctx.font='bold 52px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  const atlas = track(new THREE.CanvasTexture(canvas));
+  atlas.colorSpace = THREE.SRGBColorSpace;
   const plates = [];
   for (const {slot,pierAcross} of slots) {
     fingers.setMatrixAt(slot,new THREE.Matrix4().makeTranslation(210,6,pierAcross));
-    ctx.fillText(String(slot+1).padStart(2,'0'),96*slot+48,34);
-    const plate = new THREE.PlaneGeometry(47,26);
-    const uv=plate.attributes.uv;
-    for(let i=0;i<uv.count;i++)uv.setX(i,(slot+.015+uv.getX(i)*.97)/slots.length);
-    plate.rotateX(-Math.PI/2);
-    plate.rotateY(harbor.angle);
-    plates.push(plate.translate(287,10.4,pierAcross));
+    // 相邻突堤共用岸台段的端面，中部货运通道较宽，不额外增加一个空泊位。
+    const low = slot ? (slots[slot-1].pierAcross+pierAcross)/2 : pierAcross-20;
+    const high = slot+1 < slots.length ? (slots[slot+1].pierAcross+pierAcross)/2 : pierAcross+20;
+    const segment = new THREE.Matrix4().makeScale(1,1,(high-low)/175);
+    quay.setMatrixAt(slot,segment.setPosition(72,3,(high+low)/2));
+    const plate = new THREE.PlaneGeometry(63,28);
+    const uv = plate.attributes.uv;
+    for(let i=0;i<uv.count;i++) uv.setX(i,(slot+.012+uv.getX(i)*.976)/slots.length);
+    plate.rotateX(-Math.PI/2).rotateY(harbor.angle).translate(280,11,pierAcross);
+    plates.push(plate);
+    paintSign(ctx,slot,'空闲');
   }
-  const atlas=track(new THREE.CanvasTexture(canvas));atlas.colorSpace=THREE.SRGBColorSpace;
-  root.add(new THREE.Mesh(track(mergeGeometries(plates)),track(new THREE.MeshBasicMaterial({map:atlas}))));
+  const labels = new THREE.Mesh(track(mergeGeometries(plates)),track(new THREE.MeshBasicMaterial({map:atlas})));
   plates.forEach(p=>p.dispose());
+  root.add(quay, fingers, labels);
+  const positions = slots.map(b=>harborPoint(home,harbor.angle,245,b.across));
+  let previous = slots.map(()=>'空闲'), nextCheck = 0;
+  root.userData.updateBerths = (game, now) => {
+    if(now < nextCheck) return;
+    nextCheck = now + 250;
+    const states = caiBerthStates(game, home, positions);
+    states.forEach((status,slot)=>{
+      if(status === previous[slot]) return;
+      paintSign(ctx,slot,status);
+      atlas.needsUpdate = true;
+    });
+    previous = states;
+  };
   return root;
 }

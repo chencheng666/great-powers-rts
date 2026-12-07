@@ -2,6 +2,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Vector3 } from 'three';
+const output = {finger:'cai-pier-mesh',quay:'cai-quay-mesh'}[process.argv[3] ?? 'finger'];
+if (!output) throw new Error('请选择 finger 或 quay 构件');
 const bytes = await readFile(process.argv[2]);
 const { scene } = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '');
 const data = { positions: [], normals: [], colors: [], indices: [] };
@@ -19,4 +21,4 @@ scene.traverse(part => {
   }
   data.indices.push(...Array.from(mesh.index.array, index => index + base));
 });
-await writeFile(new URL('../src/cai-pier-mesh.json', import.meta.url), JSON.stringify(data)+'\n');
+await writeFile(new URL(`../src/${output}.json`, import.meta.url), JSON.stringify(data)+'\n');

@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r2.zip",
+      "label": "4.0.1 · 潮汐海峡港口与靠泊更新 · 免安装离线单机 ZIP",
+      "size": 67458948,
+      "sha256": "447c68355a44942d427513a36d8c221de84d783844b2696c39e46fa03a44cfff",
+      "status": "Forma 分段生成港口岸台和突堤。泊位牌显示空闲、进港、靠泊，舰船从堤头对正驶入。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r1.zip",
       "label": "4.0.1 · 潮汐海峡编号泊位 · 免安装离线单机 ZIP",
       "size": 67456815,
@@ -1185,8 +1192,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r1.zip",
-  "webBuild": "20261207-cai-piers-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r2.zip",
+  "webBuild": "20261207-cai-piers-r2",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"
