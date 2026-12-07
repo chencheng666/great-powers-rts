@@ -51,7 +51,10 @@ export const fuelSystem = {
     if(this.time-(unit.lastMovedAt??-10)<.5)return null;
     const home=this.fuelHome(unit);if(!home||this.time-(home.lastDamageAt??-10)<=3)return null;
     if(profile.domain==='air')return home.kind==='building'&&this.aircraftGrounded(unit)&&gap(unit,home)<320?home:null;
-    if(profile.domain==='sea')return gap(unit,this.shipBerth(unit,home))<=100?home:null;
+    if(profile.domain==='sea'){
+      const berth=this.shipBerth(unit,home);
+      return !berth.waiting && gap(unit,berth)<=100 ? home : null;
+    }
     return gap(unit,home)<=home.size*.55+45?home:null;
   },
   fillFuelAtStation(unit,dt) {

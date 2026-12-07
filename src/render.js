@@ -1,3 +1,4 @@
+import { createCaiPiers } from './cai-pier-view.js';
 import { createGameRenderer } from './webgl-device.js';
 import { fuelProfile, fuelStatus, FUEL } from './fuel-rules.js';
 import { frontlineEnabled } from './frontline-rules.js';
@@ -960,7 +961,12 @@ export class Renderer {
     const color = teamVisual(entity.owner).color, name = equipmentModel(this.game.players[entity.owner].faction, entity.type, this.game.map.future);
     const model = createModel(frontlineEnabled(this.game)&&entity.type==='refinery'?'frontlineWarehouse':name, color);
     const localResources=[];
-    const support=frontlineEnabled(this.game)&&entity.type==='dock'?createFrontlinePiers(this.game,entity,r=>{localResources.push(r);return r;}):null;if(support)this.scene.add(support);
+    const harbor = entity.type === 'dock' && islandHarbor(this.game.map, entity);
+    const trackLocal = resource => { localResources.push(resource); return resource; };
+    let support = null;
+    if (harbor?.berthCount) support = createCaiPiers(entity, harbor, trackLocal);
+    else if (entity.type === 'dock' && frontlineEnabled(this.game)) support = createFrontlinePiers(this.game, entity, trackLocal);
+    if (support) this.scene.add(support);
     if (entity.type === 'airfield' && !this.game.map.future) groundAirfieldPavement(model, entity, (x, y) => this.elevation(x, y), resource => localResources.push(resource));
     const unscaledBounds = new THREE.Box3().setFromObject(model), size = unscaledBounds.getSize(new THREE.Vector3());
     const groundClearance = Math.max(0, -unscaledBounds.min.y);

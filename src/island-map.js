@@ -67,6 +67,11 @@ export function islandHeightGLSL(map) {
     float t = clamp((d+24.0)/64.0,0.0,1.0); return -15.0+23.0*t*t*(3.0-2.0*t); }`;
 }
 
-export const islandHarbor = (map, home) => map.harbors?.find(p => Math.hypot(p.x - home.x, p.y - home.y) < 2);
+export function islandHarbor(map, home) {
+  const exact = map.harbors?.find(p => Math.hypot(p.x - home.x, p.y - home.y) < 2);
+  if (exact || home.type !== 'dock') return exact;
+  const zone = map.dockZones?.find(z => z.owner === home.owner && home.x >= z.x1 && home.x <= z.x2 && home.y >= z.y1 && home.y <= z.y2);
+  return zone && map.harbors?.find(h => h.berthCount && h.owner === zone.owner);
+}
 export const legalIslandLanding = (map, point) => !map.beaches || map.beaches.some(r => point.x >= r.x1 && point.x <= r.x2 && point.y >= r.y1 && point.y <= r.y2);
 export const islandIndex = (map, point) => map.islands?.findIndex(island => islandDistance({islands:[island]},point.x,point.y)>=0) ?? -1;

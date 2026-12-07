@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r1.zip",
+      "label": "4.0.1 · 潮汐海峡编号泊位 · 免安装离线单机 ZIP",
+      "size": 67456815,
+      "sha256": "f0a9e1845b813ac045f0782dab167e1e76b96076dd238f2c46258dae5fffa215",
+      "status": "两岸港口按泊位数量生成突堤，返港整备按编号停靠，满位后等待。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261130-terrain-fleet-r1.zip",
       "label": "4.0.1 · 地形与舰队画面更新 · 免安装离线单机 ZIP",
       "size": 67452657,
@@ -1160,7 +1167,7 @@
     }
   ],
   "webReleaseTag": "v4.0.1",
-  "updatedAt": "2026-11-30T01:12:16.190150+00:00",
+  "updatedAt": "2026-12-07",
   "archiveTags": [
     "v4.0.0",
     "v3.9.2",
@@ -1178,8 +1185,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261130-terrain-fleet-r1.zip",
-  "webBuild": "20261130-terrain-fleet-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261207-cai-piers-r1.zip",
+  "webBuild": "20261207-cai-piers-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

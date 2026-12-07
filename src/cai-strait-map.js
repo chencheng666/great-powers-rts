@@ -4,8 +4,8 @@ export function caiStraitMap() {
   const width = 5120, height = 3840;
   // 海岸、山脊与地名为战棋地图原创布局，比例使用游戏世界单位。
   const harbors = [
-    { owner: 0, x: 1705, y: 1600, angle: 0, approach: { x: 1980, y: 1600 } },
-    { owner: 1, x: 3340, y: 2090, angle: Math.PI, approach: { x: 3040, y: 2090 } }
+    { owner: 0, berthCount: 6, x: 1705, y: 1600, angle: 0, approach: { x: 1980, y: 1600 } },
+    { owner: 1, berthCount: 6, x: 3340, y: 2090, angle: Math.PI, approach: { x: 3040, y: 2090 } }
   ];
   const ridges = [
     rect(340, 570, 1090, 1110), rect(610, 2680, 1320, 3310),

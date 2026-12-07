@@ -1,3 +1,4 @@
+import { caiServiceBerth } from './cai-berths.js';
 import { cargoGrounded } from './cargo-airfield.js';
 import { isLandingShip,unitMissionReady } from './joint-operations.js';
 import { commandEnabled } from './command-doctrines.js';
@@ -17,7 +18,7 @@ import { DETERRENCE } from './deterrence-rules.js';
 import { SUPPLY, ammoStockCost } from './supply-rules.js';
 import { weaponsHeld } from './combat-stance.js';
 import { isLifeline, harborPlan } from './maritime-logistics.js';
-import { legalIslandLanding, islandIndex } from './island-map.js';
+import { legalIslandLanding, islandIndex, islandHarbor } from './island-map.js';
 import { watchDepot } from './island-watch.js';
 import { carrierSlots, CARRIER_SORTIE_LIMIT, CARRIER_LAUNCH_OFFSET, CARRIER_APPROACH_RADIUS } from './carrier-operations.js';
 import { theaterServiceSites, theaterServiceAllowed } from './theater-operations.js';
@@ -124,6 +125,8 @@ export const modernCombat = {
     if (isLifeline(this)) return harborPlan(this,u,home);
     const peers = this.activeUnits(u.owner).filter(v => UNITS[v.type].tags.includes('ship') && v.order?.type === 'rearm' && (!v.order.homeId || v.order.homeId === home.id))
       .sort((a, b) => a.id - b.id);
+    const harbor = islandHarbor(this.map, home);
+    if (harbor?.berthCount && u.order?.type === 'rearm') return caiServiceBerth(this,u,home,harbor,peers,unitRadius(u));
     const slot = Math.max(0, peers.findIndex(v => v.id === u.id));
     const offset = slot === 0 ? 0 : Math.ceil(slot / 2) * 215 * (slot % 2 ? 1 : -1);
     return this.navalGoal(home.x + (home.owner ? -1 : 1) * (slot >= 7 ? 210 : 0), home.y + offset, unitRadius(u) + 10);
@@ -138,7 +141,11 @@ export const modernCombat = {
       if (!plan.assigned || plan.waiting || distance(u,plan) > 95) return;
     }
     // 港口泊位沿岸展开，维修不能在远海或持续交火中发生。
-    if (distance(u, this.shipBerth(u, home)) > 95 && distance(u, this.navalGoal(home.x, home.y, unitRadius(u) + 10)) > 115) return;
+    const berth = this.shipBerth(u, home);
+    if (berth.waiting) return;
+    if (Number.isInteger(berth.slot)) {
+      if (distance(u, berth) > 22) return;
+    } else if (distance(u, berth) > 95 && distance(u, this.navalGoal(home.x, home.y, unitRadius(u) + 10)) > 115) return;
     const p = this.players[u.owner], repair = Math.min(30 * dt, u.maxHp - u.hp, p.credits / .35);
     u.hp += repair; p.credits = Math.max(0, p.credits - repair * .35); battleMetric(this, u.owner, 'repairHP', repair);
     battleMetric(this,u.owner,'portRepairCost',repair*.35);
@@ -321,7 +328,9 @@ export const modernCombat = {
     if (naval && u.order?.type === 'rearm' && home) u.order.homeId = home.id;
     if (!home) return;
     const berth = naval ? this.shipBerth(u, home) : home;
-    if (distance(u, berth) > (naval ? 75 : home.size * .55 + 40)) { u.rearmProgress = 0; this.moveUnit(u, berth, dt, naval ? 48 : home.size * .55 + 24); return; }
+    const docking = Number.isInteger(berth.slot);
+    if (distance(u, berth) > (docking ? 22 : naval ? 75 : home.size * .55 + 40)) { u.rearmProgress = 0; this.moveUnit(u, berth, dt, docking ? 14 : naval ? 48 : home.size * .55 + 24); return; }
+    if (docking) u.angle = berth.angle;
     if (naval && berth.waiting) { u.rearmProgress = 0; return; }
     if (!this.hasPower(u.owner)) return;
     if (naval) this.serviceShip(u, dt, home);
