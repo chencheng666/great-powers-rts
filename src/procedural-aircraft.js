@@ -45,7 +45,7 @@ function airframe(name, detail, parked = false) {
       panel([1.2,.04,.52],[-3.35,.62,side*.85]);
       panel([.6,.035,.18],[-1.1,.52,side*6.1],accent,[0,side*.3,0]);
     }
-    const canopy=add(new THREE.SphereGeometry(.42,detail?20:10,detail?10:6),glass,[2.4,.93,0]);canopy.scale.set(1.6,.35,1.25);
+    const canopy=add(detail ? formaGeometry('flight-canopy') : new THREE.SphereGeometry(1,10,5),glass,[2.4,detail?.85:.93,0]);canopy.scale.set(.67,detail?.23:.15,.52);
     root.userData.jetExhausts=false;
   }else{
     const body=bodyLoft([[-4.65,.16,single?.28:.62],[-3.7,.34,single?.45:.78],[-1.9,.48,stealth?.7:.63],[.8,.44,.58],[2.7,.31,.37],[4.65,.025,.04]],detail?28:12);
@@ -82,7 +82,7 @@ function airframe(name, detail, parked = false) {
       }
     }
     if(single){tube(.3,.72,[-4.2,.52,0],paint);tube(.25,.14,[-4.61,.52,0]);if(detail)add(new THREE.TorusGeometry(.28,.025,4,12),paint,[-4.49,.52,0],[0,Math.PI/2,0]);}
-    const canopy=add(new THREE.SphereGeometry(.37,detail?24:12,detail?14:7),glass,[1.7,.93,0]);canopy.scale.set(electronic?2.3:1.7,.75,.82);
+    const canopy=add(detail ? formaGeometry('flight-canopy') : new THREE.SphereGeometry(1,10,5),glass,[1.7,detail?.78:.93,0]);canopy.scale.set(electronic?.85:.63,detail?.43:.28,.30);
     if(electronic)panel([.07,.58,.05],[-1.5,1.1,0],paint,[0,0,-.18]);
     root.userData.jetExhausts=single?[[-4.69,.52,0,.28]]:[[-4.65,.5,-.34,.22],[-4.65,.5,.34,.22]];
   }

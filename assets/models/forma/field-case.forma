@@ -1,0 +1,5 @@
+body = box(100,65,48) | bevel(all,3) | move(0,0,24) | mat("shell",color=(0.47,0.48,0.34))
+lid = box(102,67,9) | bevel(all,2) | move(0,0,50) | mat("lid",color=(0.64,0.62,0.46))
+bands = box(5,68,54) | move(-32,0,27) | pattern_linear(2,step=(64,0,0)) | mat("bands",color=(0.32,0.35,0.31))
+latches = box(8,3,10) | move(-32,-34,44) | pattern_linear(2,step=(64,0,0)) | mat("catch",color=(0.74,0.72,0.60))
+label = box(22,12,0.8) | move(6,4,55) | mat("tag",color=(0.92,0.77,0.46))

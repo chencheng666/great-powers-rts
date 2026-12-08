@@ -1,19 +1,7 @@
 import { UNITS } from './data.js';
 
-// 正方向指向外海，横向沿岸展开；中间留出独立货运通道。
-export function caiBerthLayout(harbor) {
-  const count = harbor.berthCount;
-  return Array.from({length: count}, (_, slot) => {
-    const row = slot - (count - 1) / 2;
-    const across = row * 175 + Math.sign(row || 1) * 75;
-    return {slot, across, pierAcross: across + 65};
-  });
-}
-
-export function harborPoint(home, angle, depth, across) {
-  return {x: home.x + Math.cos(angle)*depth - Math.sin(angle)*across,
-    y: home.y + Math.sin(angle)*depth + Math.cos(angle)*across};
-}
+import { caiBerthLayout, harborPoint } from './cai-harbor-layout.js';
+export { caiBerthLayout, harborPoint } from './cai-harbor-layout.js';
 
 export function caiServiceBerth(game, unit, home, harbor, peers, radius) {
   const berths = caiBerthLayout(harbor);

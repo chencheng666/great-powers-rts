@@ -59,3 +59,29 @@ test('岸边号码显示实际进港和靠泊状态，对手预约和迷雾内�
   game.canSeeEntity=()=>true;
   assert.deepEqual(caiBerthStates(game,{id:4,owner:1},positions),['靠泊','空闲']);
 });
+
+test('填海后两岸的岸台背面是连通陆地，港机中心线接进场道路，泊位仍有安全水深',async()=>{
+  const {CAI_QUAY_DEPTH,CAI_ACCESS_ACROSS,caiQuayEnds,harborXY}=await import('../src/cai-harbor-layout.js');
+  const {islandDistance}=await import('../src/island-map.js');
+  const g=new Game('china','russia',{},{mapId:'caiStrait'});
+  for(const h of g.map.harbors){
+    const [lo,hi]=caiQuayEnds(h);
+    for(let across=lo+15;across<hi-15;across+=20){
+      for(const depth of [-35,0,CAI_QUAY_DEPTH-28])
+        assert(islandDistance(g.map,...harborXY(h,depth,across))>0);
+    }
+    for(const b of caiBerthLayout(h))assert(!g.isNavalBlocked(...harborXY(h,245,b.across),92));
+    const end=harborXY(h,CAI_QUAY_DEPTH,CAI_ACCESS_ACROSS);
+    assert(g.map.roads.some(road=>road.some(([x,y])=>Math.hypot(end[0]-x,end[1]-y)<1)));
+  }
+});
+
+test('旧海岸存档上的船退到可航行水域，重读新版存档不会再次移动',()=>{
+  const g=new Game('china','russia',{},{mapId:'caiStrait'});
+  const save=g.toSave(), boat=save.state.units.find(u=>u.type==='patrol' && u.owner===0);
+  delete save.config.caiQuayRevision;boat.x=1790;boat.y=1730;
+  const loaded=Game.fromSave(save),ship=loaded.getEntity(boat.id);
+  assert(!loaded.isNavalBlocked(ship.x,ship.y,36));
+  const again=Game.fromSave(loaded.toSave()).getEntity(boat.id);
+  assert.deepEqual([again.x,again.y],[ship.x,ship.y]);
+});

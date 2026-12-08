@@ -12,14 +12,14 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = await mkdtemp(join(tmpdir(), 'forma-world-'));
 const library = {};
 try {
-  for (const name of ['equipment-shell','space-nacelle','airframe-fairing','hangar-arch','tree-stem','stone-shelf','stone-spur','stone-snow','stone-basalt','cargo-container','site-office','station-gate','warehouse']) {
+  for (const name of ['field-helmet','flight-canopy','road-wheel-cover','field-case','equipment-shell','space-nacelle','airframe-fairing','hangar-arch','tree-stem','stone-shelf','stone-spur','stone-snow','stone-basalt','cargo-container','site-office','station-gate','warehouse']) {
     const glb = join(dir, name + '.glb');
     execFileSync(process.execPath, [cli, 'eval','--scene','--strict','--out',glb,join(root,'assets/models/forma',name+'.forma')]);
     const buffer = await readFile(glb);
     const { scene } = await new GLTFLoader().parseAsync(buffer.buffer.slice(buffer.byteOffset,buffer.byteOffset+buffer.byteLength),'');
     scene.updateMatrixWorld(true);
     const data = {positions:[], normals:[], indices:[]};
-    const colored = ['cargo-container','site-office','station-gate','warehouse'].includes(name);
+    const colored = ['field-case','cargo-container','site-office','station-gate','warehouse'].includes(name);
     if (colored) data.colors = [];
     scene.traverse(part => {
       if (!part.isMesh) return;

@@ -1,3 +1,4 @@
+import { harborPoint } from './cai-harbor-layout.js';
 import { commandDoctrines, doctrineFactor } from './command-doctrines.js';
 import { jointOperations, isLandingShip } from './joint-operations.js';
 import { snowCampaign } from './snow-campaign.js';
@@ -184,6 +185,21 @@ export class Game {
       if (u.type === 'supply' && u.autoSupply === undefined) u.autoSupply = true;
       if (supportsDroneAutonomy(u) && u.autoDrone === undefined) { u.autoDrone = true; u.droneRole = u.order ? 'manual' : 'guard'; }
     }
+    if(game.mapId==='caiStrait' && !copy.config.caiQuayRevision){
+      for(const dock of game.buildings.filter(b=>b.type==='dock')){
+        const h=islandHarbor(game.map,dock);
+        if(h?.berthCount){dock.x=h.x;dock.y=h.y;}
+      }
+      for(const ship of game.units){
+        if(ship.hp<=0 || ship.embarkedIn || !UNITS[ship.type].tags.includes('ship'))continue;
+        const radius=unitRadius(ship);
+        if(game.isNavalBlocked(ship.x,ship.y,radius)){
+          const point=game.navalGoal(ship.x,ship.y,radius+12);
+          ship.x=point.x;ship.y=point.y;
+        }
+        ship.path=[];
+      }
+    }
     for(const carrier of game.units.filter(u=>u.type==='carrier'&&u.hp>0))game.assignCarrierSlots(carrier);
     game.fog = game.fogs[0]; game.running = true; game.paused = true; game.winner = null;
     game.effects = []; game.pendingHits = []; game.pendingMoves = []; game.collectingHits = game.collectingMoves = false;
@@ -357,6 +373,8 @@ export class Game {
     if (x < size || y < size || x > this.world.width - size || y > this.world.height - size) return false;
     if (type === 'dock') {
       if (!this.map.dockZones.some(rect => x >= rect.x1 && x <= rect.x2 && y >= rect.y1 && y <= rect.y2 && (rect.owner === undefined ? (side === 0 ? x < this.world.width / 2 : x > this.world.width / 2) : rect.owner === side))) return false;
+      const harbor = islandHarbor(this.map,{type,owner:side,x,y});
+      if(harbor?.berthCount) ({x,y}=harbor);
     } else if ((this.map.combinedArms && islandDistance(this.map,x,y) < size * .65) || this.map.noBuild.some(rect => intersectsRect(x, y, size * 0.6, rect))) return false;
     if (this.ore.some(o => o.amount > 0 && distance(o, { x, y }) < 95)) return false;
     if (this.oil.some(o => distance(o, { x, y }) < 95)) return false;
@@ -370,6 +388,8 @@ export class Game {
     if(this.isControlLocked(side))return false;
     if (this.multiplayer && this.players[side].readyBuilding !== type) return false;
     if (!this.canPlace(side, type, x, y)) return false;
+    const harbor=type==='dock' && islandHarbor(this.map,{type,owner:side,x,y});
+    if(harbor?.berthCount) ({x,y}=harbor);
     this.addBuilding(side, type, x, y);
     this.players[side].readyBuilding = null;
     if (side === 0) {
@@ -786,7 +806,8 @@ export class Game {
     const padding = Math.max(38, unitRadius({ type }));
     if (this.map.islands) {
       const harbor = islandHarbor(this.map, dock);
-      const entry = harbor?.approach || this.navalGoal(dock.x, dock.y, padding + 40);
+      // 编号港将舰艇入场点与货轮卸载通道分开，避免开局巡逻艇长期占用航道中心。
+      const entry = harbor?.berthCount ? harborPoint(harbor,harbor.angle,375,-350) : harbor?.approach || this.navalGoal(dock.x, dock.y, padding + 40);
       return this.findSpawn(entry.x, entry.y, type, this.world.cell + 12);
     }
     const x = dock.x < this.world.width / 2 ? water.x1 + padding : water.x2 - padding;

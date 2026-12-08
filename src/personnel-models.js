@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { bodyLoft, craftedMaterial, mergeParts, roundedPart } from './model-craft.js';
+import { formaGeometry } from './forma-world.js';
 import { PERSONNEL_STYLES } from './personnel-identity.js';
 
 const compact = mergeParts;
@@ -84,8 +86,13 @@ export function createPersonnel(type, { distant = false } = {}) {
     limb(group, dark, [.035,.96,.225], [.035,.96,.335], .012);
     // 深蓝外套、眼镜与手提箱形成独立轮廓；浅色肩部识别块在俯视镜头也可见。
     box(group, armor, [-.02,1.49,0], [.12,.035,.34]);
+    // 外套下摆逐渐放宽，角色转身时仍能凭侧面轮廓认出侦察员。
+    const hem = distant ? [[.77,.144,.198],[1.12,.137,.18]] : [[.77,.144,.198],[.82,.151,.20],[1.02,.132,.17],[1.12,.137,.18]];
+    mesh(group,bodyLoft(hem,distant?6:14),fabric,[-.014,0,0]);
   } else {
-    const helmet = mesh(group, new THREE.SphereGeometry(.14,distant ? 6 : 20,distant ? 4 : 12,0,Math.PI*2,0,Math.PI*.59), engineer ? shirt : armor, [0,1.79,0]); helmet.scale.set(1,.82,1.02);
+    const helmetGeometry = distant ? new THREE.SphereGeometry(1,6,4,0,Math.PI*2,0,Math.PI*.59) : formaGeometry('field-helmet');
+    const helmet = mesh(group,helmetGeometry,engineer ? shirt : armor,[0,1.79,0]);
+    helmet.scale.set(.14,.115,.143);
     const rim = mesh(group, new THREE.TorusGeometry(engineer ? .156 : .137,engineer ? .017 : .009,distant ? 3 : 6,distant ? 8 : 28), engineer ? shirt : dark, [0,1.783,0], [Math.PI/2,0,0]); rim.scale.y=1.02;
     // 顶视镜头能看到的识别带与肩章共用材质，合批后不增加人物绘制批次。
     box(group, team, [-.01,1.903,0], [.13,.012,.045]);
@@ -115,6 +122,11 @@ export function createPersonnel(type, { distant = false } = {}) {
       box(group, shirt, [-.29,1.34,0], [.025,.23,.26]);
       box(group, shirt, [0,1.895,0], [.23,.024,.10]);
       box(group, shirt, [.045,.76,.28], [.13,.27,.30]);
+      // 肩部反光条随上身一起运动，远景和近景使用同一组位置。
+      for(const side of [-1,1]) {
+        box(group,team,[.19,1.37,side*.092],[.055,.028,.062]);
+        box(group,shirt,[-.03,1.484,side*.182],[.18,.031,.065]);
+      }
       box(group, dark, [.045,.91,.28], [.04,.045,.12]);
       for (const z of [.18,.38]) box(group, steel, [.115,.76,z], [.012,.23,.018]);
       box(group, steel, [.045,.79,.435], [.055,.03,.008]);
@@ -147,6 +159,7 @@ export function createPersonnel(type, { distant = false } = {}) {
 export function createResourceModel(type) {
   const model=new THREE.Group();model.name=`resource_${type}`;
   const materials={steel:new THREE.MeshStandardMaterial({color:'#64747b',roughness:.6,metalness:.6}),dark:new THREE.MeshStandardMaterial({color:'#27373b',roughness:.8}),wood:new THREE.MeshStandardMaterial({color:'#94865d',roughness:.95}),panel:new THREE.MeshStandardMaterial({color:'#376c87',roughness:.35,metalness:.5}),team:new THREE.MeshStandardMaterial({color:'#dabf78',emissive:'#dabf78',emissiveIntensity:.16})};materials.team.name='阵营标识';
+  let cases;
   const box=(mat,x,y,z,w,h,d)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),materials[mat]);m.position.set(x,y,z);model.add(m);return m;};
   box('dark',0,.1,0,6,.2,5);
   if(type==='depot'){
@@ -156,10 +169,19 @@ export function createResourceModel(type) {
     box('panel',1.65,2.9,-.5,1.8,.09,2.4).rotation.z=.18;
     for(const z of [-1.6,1.6])box('team',1.2,1.8,z,.15,.35,.15);
   }else if(type==='cache'){
-    for(const [x,y,z]of [[-1,.55,-.8],[1,.55,.5],[-.7,1.4,-.75]]){box('wood',x,y,z,1.65,.85,1.2);for(const offset of [-.55,.55])box('steel',x+offset,y+.44,z,.06,.04,1.22);box('team',x+.84,y,z,.02,.20,.20);}
+    const caseMaterial=new THREE.MeshStandardMaterial({name:'周转箱与锁扣',vertexColors:true,roughness:.8});
+    const parts=[];
+    for(const [x,y,z,yaw] of [[-1,.2,-.8,0],[1,.2,.5,.13],[-1,1.09,-.8,-.06]]){
+      parts.push(formaGeometry('field-case').scale(.016,.016,.017).rotateY(yaw).translate(x,y,z));
+      box('team',x+.45,y+.91,z,.30,.028,.26);
+    }
+    cases=new THREE.Mesh(mergeGeometries(parts),caseMaterial);
+    cases.castShadow=cases.receiveShadow=true;parts.forEach(g=>g.dispose());
   }else{
     for(let i=0;i<5;i++){const x=i%3*1.7-1.7,z=Math.floor(i/3)*2-1;box('steel',x,.4,z,1.4,.6,1.5).rotation.y=i*.2;box('dark',x,.78,z,.9,.15,1);}
     box('team',0,1.1,-1,.7,.04,.8);box('steel',-2.6,.8,0,.16,1.6,.16);box('team',-2.6,1.6,0,.8,.30,.08);
   }
-  return compact(model);
+  compact(model);
+  if(cases) model.add(cases);
+  return model;
 }

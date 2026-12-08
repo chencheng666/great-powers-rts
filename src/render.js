@@ -1,3 +1,4 @@
+import { CAI_QUAY_DEPTH, caiQuayEnds } from './cai-harbor-layout.js';
 import { createCaiPiers } from './cai-pier-view.js';
 import { createGameRenderer } from './webgl-device.js';
 import { fuelProfile, fuelStatus, FUEL } from './fuel-rules.js';
@@ -43,7 +44,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
 import { formaScenery } from './forma-world.js';
-import { mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
+import { onMapRoad, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
 import { realisticEffects } from './realistic-fx.js';
 import { orderRoutes } from './order-routes.js';
@@ -74,7 +75,7 @@ import { COMBAT_STANCES, combatStance, supportsCombatStance } from './combat-sta
 import { animatePriorityAircraft } from './priority-model-detail.js';
 import { facilityRotation, sceneryClearance, sceneryFootprint, shorelineWidth } from './site-presentation.js';
 import { islandHarbor, islandDistance } from './island-map.js';
-import { paintIslandTerrain, createIslandInfrastructure } from './island-scenery.js';
+import { paintIslandTerrain, paintCaiAprons, createIslandInfrastructure } from './island-scenery.js';
 import { paintTheaterGround, createTheaterScenery } from './theater-scenery.js';
 import { theaterFacilities } from './theater-operations.js';
 import { proceduralTreeGeometry, foliageMaterial } from './battle-surfaces.js';
@@ -272,6 +273,7 @@ export class Renderer {
     const maskSize=1024,maskFactor=maskSize/this.world.width,roadCanvas=makeCanvas(maskSize,Math.ceil(this.world.height*maskFactor)),roadContext=roadCanvas.getContext('2d');
     roadContext.fillStyle='#000';roadContext.fillRect(0,0,roadCanvas.width,roadCanvas.height);roadContext.scale(maskFactor,maskFactor);
     if(this.game.map.industrial){roadContext.fillStyle='#fff';roadContext.fillRect(850,300,3200,2300);}
+    paintCaiAprons(roadContext,this.game.map,true);
     const road = (points, width) => {
       roadContext.beginPath();roadContext.moveTo(...points[0]);points.slice(1).forEach(p=>roadContext.lineTo(...p));roadContext.lineCap=roadContext.lineJoin='round';roadContext.strokeStyle='#fff';roadContext.lineWidth=width+13;roadContext.stroke();
       const trace = () => { ctx.beginPath(); ctx.moveTo(...points[0]); points.slice(1).forEach(point => ctx.lineTo(...point)); };
@@ -528,8 +530,15 @@ export class Renderer {
     const props = this.createMapProps();
     const points = { tree: [], rock: [] }, forbidden = [...props.map(p => ({ x: p.x, y: p.z, size: p.width })), ...this.game.buildings, ...this.game.ore, ...this.game.oil, ...this.game.beacons,...(this.game.resourceSites||[])];
     const density = this.game.map.snowToSea?(this.mobileBudget?2100:6200):Math.min(850,Math.round(this.world.width*this.world.height/(2240*1440)*230));
+    const yards=(this.game.map.harbors||[]).filter(h=>h.berthCount).map(h=>({
+      harbor:h,ends:caiQuayEnds(h),cos:Math.cos(h.angle),sin:Math.sin(h.angle)
+    }));
     for (let i = 0; i < density; i++) {
       const x = 45 + hash(i, 91) * (this.world.width - 90), z = 40 + hash(i, 193) * (this.world.height - 80);
+      if(yards.some(({harbor,ends,cos,sin})=>{
+        const dx=x-harbor.x, dz=z-harbor.y, depth=dx*cos+dz*sin, along=dz*cos-dx*sin;
+        return depth>=-70 && depth<=CAI_QUAY_DEPTH+15 && along>=ends[0]-12 && along<=ends[1]+12;
+      }) || onMapRoad(this.game.map,x,z,12))continue;
       if(this.game.map.islands && islandDistance(this.game.map,x,z)<55)continue;
       if ((!this.game.map.snowToSea && Math.abs(z - this.game.homeY) < 145) || forbidden.some(item => Math.hypot(item.x - x, item.y - z) < Math.max(100, (item.size || 0) * 1.2))) continue;
       if (this.game.map.noBuild.some(rect => x > rect.x1 - 25 && x < rect.x2 + 25 && z > rect.y1 - 25 && z < rect.y2 + 25)) continue;
@@ -1953,7 +1962,11 @@ export class Renderer {
       model.traverse(mesh => { if (!mesh.isMesh) return; if (!sprite) { mesh.material = this.track(mesh.material.clone()); mesh.material.transparent = true; mesh.material.opacity = .48; } mesh.castShadow = false; });
       model.scale.setScalar(BUILDINGS[type].size / 7.2); model.rotation.y = facilityRotation({ type, owner: 0, spawnAngle: this.game.map.spawns?.[0]?.angle }, this.game.map.future); this.scene.add(model); this.placement = { type, model, sprite };
     }
-    const valid = this.game.canPlace(0, type, this.pointer.x, this.pointer.y); this.placement.model.visible = true; this.placement.model.position.set(this.pointer.x, this.elevation(this.pointer.x, this.pointer.y), this.pointer.y);
+    const valid = this.game.canPlace(0, type, this.pointer.x, this.pointer.y); this.placement.model.visible = true;
+    const harbor=type==='dock' && islandHarbor(this.game.map,{...this.pointer,type,owner:0});
+    const anchor=harbor?.berthCount ? harbor : this.pointer;
+    if(harbor?.berthCount) this.placement.model.rotation.y=-harbor.angle;
+    this.placement.model.position.set(anchor.x,this.elevation(anchor.x,anchor.y),anchor.y);
     this.placement.model.traverse(mesh => { if (mesh.isMesh) mesh.material.color.set(valid ? '#87d7b1' : '#ee7366'); });
     if (this.placement.sprite) this.placement.sprite.material.color.set(valid ? '#ade4cf' : '#f17a72');
   }

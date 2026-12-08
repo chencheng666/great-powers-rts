@@ -20,6 +20,16 @@ const station = [
   ['stationFloor', -25, 17, 44], ['stationFloor', 25, 17, 44]
 ];
 
+// 地图道路与铺装线使用同一折线，按物件半径保留路肩。
+export function onMapRoad(map,x,z,radius) {
+  for(const road of map.roads || []) for(let i=1;i<road.length;i++){
+    const [ax,az]=road[i-1], [bx,bz]=road[i], dx=bx-ax, dz=bz-az;
+    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+    if((x-ax-t*dx)**2+(z-az-t*dz)**2<(21+radius)**2) return true;
+  }
+  return false;
+}
+
 export function mapSceneryPoints(game, elevation) {
   const { map, world } = game;
   const points = [];
@@ -30,6 +40,7 @@ export function mapSceneryPoints(game, elevation) {
       const px = x + dx * sign;
       const pz = z + dz * sign;
       const radius = scale * .46;
+      if (onMapRoad(map,px,pz,radius)) continue;
       if (px < 42 + radius || px > world.width - 42 - radius || pz < 42 + radius || pz > world.height - 42 - radius) continue;
       if (map.water && !map.islands && px > map.water.x1 - radius && px < map.water.x2 + radius) continue;
       if (game.isGroundBlocked(px, pz, radius) || elevation(px, pz) < 0) continue;

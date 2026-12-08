@@ -1,3 +1,4 @@
+import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { roundedPart, craftedMaterial, mergeParts } from './model-craft.js';
@@ -44,11 +45,11 @@ export function createChineseTank(weather = material => material) {
     box(body,rubber,[0,.61,side*1.54],[5.7,.95,.55]);
     for (let i=0;i<6;i++) {
       const x=-2.25+i*.88;
-      mesh(body,new THREE.CylinderGeometry(.44,.44,.18,16),armor,[x,.61,side*1.82],[Math.PI/2,0,0]);
-      mesh(body,new THREE.CylinderGeometry(.19,.19,.2,12),steel,[x,.61,side*1.84],[Math.PI/2,0,0]);
+      mesh(body,new THREE.CylinderGeometry(.44,.44,.18,12),armor,[x,.61,side*1.82],[Math.PI/2,0,0]);
+      mesh(body,new THREE.CylinderGeometry(.19,.19,.2,8),steel,[x,.61,side*1.84],[Math.PI/2,0,0]);
     }
     for (let i=0;i<7;i++) {
-      box(body,armor,[-2.45+i*.77,1.23,side*1.88],[.72,.56,.08],[0,0,-.04]);
+      mesh(body,formaGeometry('road-wheel-cover').scale(.72,.56,.08),armor,[-2.45+i*.77,1.23,side*1.88],[0,0,-.04]);
       box(body,rubber,[-2.45+i*.77,.92,side*1.88],[.67,.1,.07]);
     }
     mesh(body,new THREE.CylinderGeometry(.28,.28,1.1,16),armor,[-3.08,1.48,side*.65],[Math.PI/2,0,0]);

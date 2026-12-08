@@ -1,3 +1,4 @@
+import { CAI_QUAY_DEPTH, caiQuayEnds } from './cai-harbor-layout.js';
 import * as THREE from 'three';
 import { surfaceMaps } from './model-craft.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -27,6 +28,22 @@ export function paintIslandTerrain(ctx, map, groundImage) {
       const x=left+(i*197.17)%(right-left),y=top+(i*353.73)%(bottom-top),r=40+i%60,g=ctx.createRadialGradient(x,y,0,x,y,r);
       g.addColorStop(0,i%2?'#25483c55':'#a89d7233');g.addColorStop(1,'#314a3600');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);
     }
+    ctx.restore();
+  }
+  paintCaiAprons(ctx,map);
+}
+
+export function paintCaiAprons(ctx,map,mask=false){
+  // 港区铺装在生成地表时一次绘入，随岛屿高度、雷达底图和迷雾一起显示。
+  for(const harbor of map.harbors || []){
+    if(!harbor.berthCount)continue;
+    const [lo,hi]=caiQuayEnds(harbor),width=CAI_QUAY_DEPTH+55;
+    ctx.save();ctx.translate(harbor.x,harbor.y);ctx.rotate(harbor.angle);
+    ctx.fillStyle=mask?'#fff':'#828783';ctx.fillRect(-55,lo,width,hi-lo);
+    if(mask){ctx.restore();continue;}
+    ctx.fillStyle='#767d79';
+    for(let a=lo+5;a<hi-28;a+=48)ctx.fillRect(-50,a,width-10,1.8);
+    ctx.fillStyle='#55615e';ctx.fillRect(-44,lo+4,2,hi-lo-8);
     ctx.restore();
   }
 }

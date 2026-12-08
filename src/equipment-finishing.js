@@ -1,3 +1,4 @@
+import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 import { craftedMaterial, mergeParts, roundedPart } from './model-craft.js';
 import { createMovingTracks } from './track-motion.js';
@@ -43,6 +44,9 @@ export function refineEquipment(model, name) {
           mesh(hull,new THREE.CylinderGeometry(.024,.024,.028,6),steel,[x+Math.cos(angle)*.095,.64+Math.sin(angle)*.095,side*1.88],[Math.PI/2,0,0]);
         }
       }
+      // 外侧护板采用折边剪影，与舱体同向；滚轮旋转和履带动画仍由原关节驱动。
+      for(const x of [-1.9,-.95,0,.95,1.9])
+        mesh(hull,formaGeometry('road-wheel-cover').scale(.89,.31,.055),steel,[x,1.17,side*1.82]);
       for (const x of [-2.1,-1.6,-1.1]) box(hull, rubber, [x,1.58,side*.7], [.22,.022,.032]);
       const hook = mesh(hull,new THREE.TorusGeometry(.095,.024,6,16),steel,[length/2+.16,1.1,side*.63],[0,Math.PI/2,0]); hook.scale.y=.8;
     }
@@ -87,6 +91,10 @@ export function refineEquipment(model, name) {
     }
   } else {
     for (const side of [-1,1]) {
+      if(name==='supply' || name==='apc'){
+        mesh(hull,formaGeometry('road-wheel-cover').scale(1.10,.40,.08),rubber,[-1.48,1.19,side*1.48]);
+        box(hull,steel,[-1.48,1.39,side*1.49],[1.15,.06,.18]);
+      }
       box(hull,rubber,[1.82,1.49,side*1.37],[.40,.021,.052]);
       beam(hull,steel,[2.10,1.58,side*1.22],[2.02,1.9,side*1.55],.018);
       box(hull,rubber,[2.02,1.90,side*1.55],[.13,.18,.04]);

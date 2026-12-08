@@ -116,7 +116,7 @@ export function createModernAircraft(type) {
     add(new THREE.ExtrudeGeometry(fin,{depth:.12,bevelEnabled:false}),shell,[0,0,-.06]);
     add(new THREE.BoxGeometry(1.8,.08,1.2),dark,[-4.3,.49,0],[0,0,-.12]);
   }else{
-    const canopy=add(new THREE.SphereGeometry(.44,24,14),glass,[1.85,.88,0]);canopy.scale.set(1.65,.75,.68);
+    const canopy=add(formaGeometry('flight-canopy'),glass,[1.85,.76,0]);canopy.scale.set(.73,.45,.30);
     add(new THREE.BoxGeometry(1.2,.06,.46),dark,[1.85,.72,0]);
   }
   if (!transport) {
