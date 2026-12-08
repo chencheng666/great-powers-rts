@@ -1,3 +1,5 @@
+import { fieldHorizon } from './field-horizon.js';
+import { canFollow, fieldDistance, fieldEye, fieldSubject } from './field-camera.js';
 import { CAI_QUAY_DEPTH, caiQuayEnds } from './cai-harbor-layout.js';
 import { createCaiPiers } from './cai-pier-view.js';
 import { createGameRenderer } from './webgl-device.js';
@@ -161,6 +163,8 @@ export class Renderer {
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#10181d');
     this.armyBatches = new ArmyBatches(this.scene);this.identityBatches=new IdentityBatches(this.scene);
     this.viewCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 8000);
+    this.commandCamera = this.viewCamera;
+    this.fieldCamera = new THREE.PerspectiveCamera(40, 1, 1, 8000);
     this.raycaster = new THREE.Raycaster(); this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     const environment=this.track(outdoorEnvironment(this.webgl,{future:game.map.future,cold:game.map.climate==='cold'}));this.scene.environment=environment.texture;this.scene.environmentIntensity=.58;
     this.scene.add(new THREE.HemisphereLight('#c4d9ee', game.map.future ? '#282d37' : '#394230', .64));
@@ -857,12 +861,71 @@ export class Renderer {
     this.clampCamera(); this.updateCamera();
   }
 
-  centerOn(x, y) { this.center.x = x; this.center.y = y; this.clampCamera(); this.updateCamera(); }
+  fieldTarget() {
+    return this.field && this.game.getEntity(this.field.id);
+  }
+
+  startField(next = false, requested) {
+    const subject = requested ?? fieldSubject(this.game,this.center,next ? this.field?.id : undefined);
+    if (!canFollow(subject)) return false;
+    if (!this.field) {
+      this.field = {commandCenter:{...this.center}, commandZoom:this.camera.zoom, background:this.scene.background};
+      this.viewCamera = this.fieldCamera;
+      this.scene.background = new THREE.Color(this.game.map.future ? '#212838' : '#a2bdc6');
+      this.camera.zoom = 2;
+      this.cameraAzimuth = Math.PI/3;
+      if (!this.fieldBackdrop) {
+        this.fieldBackdrop = fieldHorizon(this.world,this.game.map,resource=>this.track(resource));
+        this.scene.add(this.fieldBackdrop);
+      }
+      this.fieldBackdrop.visible = true;
+    }
+    this.field.awaitFirstShip = false;
+    this.field.id = subject.id;
+    const margin = Math.min(subject.x,subject.y,this.world.width-subject.x,this.world.height-subject.y);
+    if (margin<fieldDistance(UNITS[subject.type].tags))
+      this.cameraAzimuth = Math.atan2(subject.x-this.world.width/2,subject.y-this.world.height/2);
+    this.updateCamera();
+    this.refreshViewFoliage();
+    return true;
+  }
+
+  endField() {
+    if (!this.field) return;
+    const {commandCenter,commandZoom,background} = this.field;
+    this.field = null;
+    this.fieldBackdrop.visible = false;
+    this.viewCamera = this.commandCamera;
+    this.scene.background = background;
+    this.camera.zoom = commandZoom;
+    Object.assign(this.center,commandCenter);
+    this.cameraElevation = battleElevation(this.viewMode);
+    this.cameraAzimuth = battleAzimuth(this.viewMode);
+    this.clampCamera(); this.updateCamera(); this.refreshViewFoliage();
+  }
+
+  turnField() {
+    if (!this.field) return;
+    this.cameraAzimuth = (this.cameraAzimuth+Math.PI/4) % (2*Math.PI);
+    this.updateCamera(); this.refreshViewFoliage();
+  }
+
+  commandView() {
+    return this.field ? {center:{...this.field.commandCenter},zoom:this.field.commandZoom} :
+      {center:{...this.center},zoom:this.camera.zoom};
+  }
+
+  centerOn(x, y) { this.endField(); this.center.x = x; this.center.y = y; this.clampCamera(); this.updateCamera(); }
 
   setViewMode(mode) {
+    this.endField();
     this.viewMode = mode === 'tactical' ? 'tactical' : 'immersive'; this.cameraElevation = battleElevation(this.viewMode); this.cameraAzimuth = battleAzimuth(this.viewMode);
     try { localStorage.setItem('great-powers-battle-view', this.viewMode); } catch { /* 当前视角仍会立即生效。 */ }
     this.clampCamera(); this.updateCamera();
+    this.refreshViewFoliage();
+  }
+
+  refreshViewFoliage() {
     const dummy = new THREE.Object3D();
     for (const { mesh, transforms, foliage, angle } of this.environment) if (foliage) {
       transforms.forEach((p, i) => {
@@ -882,17 +945,32 @@ export class Renderer {
 
   updateCamera() {
     const halfWidth = this.viewport.width / this.camera.zoom / 2, halfHeight = this.viewport.height / this.camera.zoom / 2;
-    Object.assign(this.viewCamera, { left: -halfWidth, right: halfWidth, top: halfHeight, bottom: -halfHeight });
-    const reach = 2075 * Math.cos(this.cameraElevation),targetHeight=this.game.map.snowToSea?Math.max(0,terrainHeight(this.game,this.center.x,this.center.y)):0;
-    this.viewCamera.position.set(this.center.x + Math.sin(this.cameraAzimuth) * reach, 2075 * Math.sin(this.cameraElevation)+targetHeight, this.center.y + Math.cos(this.cameraAzimuth) * reach);
-    this.viewCamera.lookAt(this.center.x,targetHeight,this.center.y); this.viewCamera.updateProjectionMatrix(); this.viewCamera.updateMatrixWorld();
+    const subject = this.fieldTarget();
+    if (this.field && canFollow(subject)) {
+      this.center.x = subject.x; this.center.y = subject.y;
+      const model = this.entities.get(subject.id)?.model;
+      const height = (model?.visible ? model.position.y : Math.max(0,this.elevation(subject.x,subject.y))) + 7;
+      const range = fieldDistance(UNITS[subject.type].tags)*2/this.camera.zoom;
+      const eye = fieldEye(subject.x,subject.y,height,this.cameraAzimuth,range,(x,y)=>Math.max(0,this.elevation(x,y)));
+      this.cameraElevation = Math.atan2(eye.y-height,range);
+      this.fieldCamera.aspect = this.viewport.width/this.viewport.height;
+      this.fieldCamera.position.set(eye.x,eye.y,eye.z);
+      this.fieldCamera.lookAt(subject.x,height,subject.y);
+    } else {
+      Object.assign(this.viewCamera, { left: -halfWidth, right: halfWidth, top: halfHeight, bottom: -halfHeight });
+      const reach = 2075*Math.cos(this.cameraElevation);
+      const targetHeight = this.game.map.snowToSea ? Math.max(0,terrainHeight(this.game,this.center.x,this.center.y)) : 0;
+      this.viewCamera.position.set(this.center.x+Math.sin(this.cameraAzimuth)*reach,2075*Math.sin(this.cameraElevation)+targetHeight,this.center.y+Math.cos(this.cameraAzimuth)*reach);
+      this.viewCamera.lookAt(this.center.x,targetHeight,this.center.y);
+    }
+    this.viewCamera.updateProjectionMatrix(); this.viewCamera.updateMatrixWorld();
     if (this.sun) {
       const radius = Math.max(700, halfWidth * 1.3, halfHeight / Math.sin(this.cameraElevation) * 1.3);
       const snappedX = Math.round(this.center.x / 4) * 4, snappedY = Math.round(this.center.y / 4) * 4;
       this.sun.position.set(snappedX - 1750, 1850, snappedY - 1050); this.sun.target.position.set(snappedX, 0, snappedY);
       Object.assign(this.sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius }); this.sun.shadow.camera.updateProjectionMatrix();
     }
-    if (this.ambientPass) {
+    if (this.ambientPass && !this.field) {
       this.ambientPass.ssaoMaterial.uniforms.cameraProjectionMatrix.value.copy(this.viewCamera.projectionMatrix);
       this.ambientPass.ssaoMaterial.uniforms.cameraInverseProjectionMatrix.value.copy(this.viewCamera.projectionMatrixInverse);
     }
@@ -913,7 +991,7 @@ export class Renderer {
     return { x: point?.x || 0, y: point?.z || 0 };
   }
 
-  worldToScreen(x, y, height = this.elevation(x, y)) { const point = vector(x, y, height).project(this.viewCamera); return { x: (point.x + 1) * this.viewport.width / 2, y: (1 - point.y) * this.viewport.height / 2 }; }
+  worldToScreen(x, y, height = this.elevation(x, y)) { const point = vector(x, y, height).project(this.viewCamera); if(this.field && (point.z < -1 || point.z > 1)) return {x:-1e6,y:-1e6}; return { x: (point.x + 1) * this.viewport.width / 2, y: (1 - point.y) * this.viewport.height / 2 }; }
   pickPoint(x, y) {
     const entity = this.pickEntity(x, y);
     return entity ? { x: entity.x, y: entity.y } : this.screenToWorld(x, y);
@@ -968,8 +1046,13 @@ export class Renderer {
     }
     return this.game.selectSameType(entity, visible, additive);
   }
-  pan(dx, dy) { const delta = groundPan(dx, dy, this.camera.zoom, this.cameraElevation, this.cameraAzimuth); this.center.x += delta.x; this.center.y += delta.y; this.clampCamera(); this.updateCamera(); }
-  zoomAt(factor, sx, sy) { const before = this.screenToWorld(sx, sy); this.camera.zoom = clamp(this.camera.zoom * factor, .45, 2.4); this.updateCamera(); const after = this.screenToWorld(sx, sy); this.center.x += before.x - after.x; this.center.y += before.y - after.y; this.clampCamera(); this.updateCamera(); this.updateFoliageLayers(); }
+  pan(dx, dy) { this.endField(); const delta = groundPan(dx, dy, this.camera.zoom, this.cameraElevation, this.cameraAzimuth); this.center.x += delta.x; this.center.y += delta.y; this.clampCamera(); this.updateCamera(); }
+  zoomAt(factor, sx, sy) {
+    if (this.field) {
+      this.camera.zoom = clamp(this.camera.zoom*factor,1.15,3.6);
+      this.updateCamera();return;
+    }
+    const before = this.screenToWorld(sx, sy); this.camera.zoom = clamp(this.camera.zoom * factor, .45, 2.4); this.updateCamera(); const after = this.screenToWorld(sx, sy); this.center.x += before.x - after.x; this.center.y += before.y - after.y; this.clampCamera(); this.updateCamera(); this.updateFoliageLayers(); }
 
   createEntity(entity) {
     const color = teamVisual(entity.owner).color, name = equipmentModel(this.game.players[entity.owner].faction, entity.type, this.game.map.future);
@@ -1982,6 +2065,11 @@ export class Renderer {
     if (this.disposed) return;
     ensureBattleCanvas(this.canvas, document);
     if (this.webgl.getContext().isContextLost()) throw new Error('图形设备连接中断，请等待设备恢复后重试流畅画质');
+    if (this.field) {
+      this.fieldBackdrop.material.uniforms.clock.value = this.game.time;
+      if (canFollow(this.fieldTarget())) this.updateCamera();
+      else this.endField();
+    }
     this.updateEntities(now); this.updateEffects(); this.updateProjectileModels(now); this.updateTracks(); this.updatePlacement();
     if (now - this.lastFog >= 180) { this.updateFog(); this.lastFog = now; }
     if(this.ocean)this.ocean.time.value=now*.001;
@@ -2002,7 +2090,7 @@ export class Renderer {
     this.updateFoliageLayers();
     updateOceanReflection(this,now,visibleUnits.size);
     if(this.ambientPass)this.ambientPass.enabled=this.quality==='high'&&this.adaptiveRender.scale>.82&&visibleUnits.size<=144;
-    if(this.quality==='high'&&this.composer&&!this.postprocessingFailed){
+    if(!this.field&&this.quality==='high'&&this.composer&&!this.postprocessingFailed){
       try{this.composer.render();}catch(error){this.postprocessingFailed=true;console.warn('高级画面处理异常，本局继续使用基础渲染。',error);this.scene.overrideMaterial=null;this.webgl.autoClear=true;this.webgl.setRenderTarget(null);this.webgl.render(this.scene,this.viewCamera);}
     }else { this.webgl.setRenderTarget(null); this.webgl.render(this.scene, this.viewCamera); }
     this.drawOverlay();
@@ -2115,7 +2203,13 @@ export class Renderer {
     }
     ctx.drawImage(this.fogCanvas, 0, 0, width, height);
     this.drawMinimapAlerts(ctx, width, height);
-    const a = this.screenToWorld(0, 0, true), b = this.screenToWorld(this.viewport.width, this.viewport.height, true); ctx.strokeStyle = '#d5edf0'; ctx.lineWidth = 1; ctx.strokeRect(a.x * sx, a.y * sy, (b.x - a.x) * sx, (b.y - a.y) * sy);
+    const {width:viewWidth,height:viewHeight}=this.viewport;
+    ctx.beginPath();
+    for (const [i,[x,y]] of [[0,0],[viewWidth,0],[viewWidth,viewHeight],[0,viewHeight]].entries()) {
+      const point=this.screenToWorld(x,y,true);
+      if(i===0)ctx.moveTo(point.x*sx,point.y*sy);else ctx.lineTo(point.x*sx,point.y*sy);
+    }
+    ctx.closePath();ctx.strokeStyle='#d5edf0';ctx.lineWidth=1;ctx.stroke();
   }
 
   dispose() {

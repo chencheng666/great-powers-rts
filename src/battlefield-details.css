@@ -54,3 +54,13 @@
   .faction-picker > * { flex-shrink: 0; }
   .faction-list { overflow: visible; }
 }
+
+#field-view-btn,#field-controls button{font:inherit;font-size:12px;color:#deede4;background:#20312e;border:1px solid #729185;border-radius:4px;padding:6px 9px;cursor:pointer;white-space:nowrap}
+#field-view-btn[aria-expanded="true"]{background:#b9dec7;color:#172921}
+#field-controls{position:absolute;top:calc(100% + 4px);left:0;width:max-content;max-width:calc(100vw - 20px);padding:10px;background:#14201ff5;border:1px solid #698577;border-radius:5px;color:#e4eee7;z-index:4}
+#field-controls[hidden]{display:none}
+#field-subject{font-size:14px}#field-condition{margin-left:10px;color:#bdd4ca;font-size:12px}#field-controls div{display:flex;gap:5px;margin-top:8px}
+@media(pointer:coarse){#field-view-btn,#field-controls button{min-height:40px}}
+
+.camera-tools:has(#field-controls:not([hidden])){z-index:6}
+@media(min-width:850px){#field-controls{left:calc(100% + 6px);top:0}}

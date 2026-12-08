@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261208-field-camera-r1.zip",
+      "label": "4.0.1 · 随队现场与随船试航 · 免安装离线单机 ZIP",
+      "size": 67486689,
+      "sha256": "a15e32fd8e91aa61b4d0ab35cc87bce721f00be9b28765a42fe105e65cfbf925",
+      "status": "从主菜单随船试航，或在对局中随队进入三维现场。可环绕友军，跟随运输机与货船，查看货值、卸货及返航。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261208-harbor-models-r1.zip",
       "label": "4.0.1 · 港区接岸与装备外观更新 · 免安装离线单机 ZIP",
       "size": 67484316,
@@ -1206,8 +1213,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261208-harbor-models-r1.zip",
-  "webBuild": "20261208-harbor-models-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261208-field-camera-r1.zip",
+  "webBuild": "20261208-field-camera-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

@@ -138,7 +138,7 @@ test('迷雾内资源点易主不会泄露给雷达，重复接管只建一套�
   const site = { entity: { x: 50, y: 25, owner: 1 }, owner: null, model };
   const marks = [], order = [];
   const r = {
-    mctx: { clearRect(){}, drawImage(img){order.push(img);}, fillRect(){marks.push(this.fillStyle);}, strokeRect(){} },
+    mctx: { clearRect(){}, drawImage(img){order.push(img);}, fillRect(){marks.push(this.fillStyle);}, beginPath(){}, moveTo(){}, lineTo(){}, closePath(){}, stroke(){} },
     minimap: { width: 100, height: 75 }, viewport: { width: 100, height: 75 }, world: { width: 1000, height: 750 },
     minimapTerrain: '地形', fogCanvas: '迷雾', sites: [site], ores: [], drawMinimapAlerts(){}, screenToWorld: () => ({x:0,y:0}),
     game: { map: { bridges: [] }, buildings: [], units: [], isControlLocked: () => false,

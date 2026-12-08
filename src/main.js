@@ -327,6 +327,7 @@ async function startGame(save = null, onlinePayload = null) {
   catch (error) { handleBattleFailure(error, { save, onlinePayload, startup: true }); }
   finally {
     state.recommendedEntry = false;
+    state.launchVoyage = false;
     state.loading = false;
     document.dispatchEvent(new CustomEvent('gp-deploying',{detail:false}));
     $('#deployment-status').hidden = true;
@@ -428,6 +429,10 @@ async function deployGame(save = null, onlinePayload = null) {
     if (Number.isFinite(save.view.zoom)) state.renderer.camera.zoom = Math.max(.35, Math.min(2.2, save.view.zoom));
     state.renderer.centerOn(save.view.center.x, save.view.center.y);
   }
+  if (state.launchVoyage && !save && !onlinePayload && state.game.challenge?.id === 'lifeline') {
+    const escort = state.game.activeUnits(0,'frigate')[0];
+    if (state.renderer.startField(false,escort)) state.renderer.field.awaitFirstShip = true;
+  }
   $('#audio-panel').hidden = true; $('#sound-btn').setAttribute('aria-expanded', 'false');
   const battle = state.game;
   gameAudio.startBattle().then(ok => { if (state.game === battle) { gameAudio.setPaused(battle.paused); if (ok === false) toast('声音未能启动，可在声音设置中重试', true); } });
@@ -445,6 +450,36 @@ async function deployGame(save = null, onlinePayload = null) {
   refreshIcons();
 }
 
+function updateFieldPanel() {
+  const r = state.renderer;
+  let unit = r?.fieldTarget();
+  const game = state.game;
+  const ships = unit ? game.units.filter(u=>u.owner===0 && u.hp>0 && u.freight && !u.embarkedIn) : [];
+  const firstShip = ships.find(u=>u.type==='containerShip');
+  if (r?.field?.awaitFirstShip && firstShip) {
+    r.startField(false,firstShip);
+    unit = firstShip;
+  }
+  $('#field-freight').hidden = !ships.some(u=>u.id!==unit?.id);
+  $('#field-controls').hidden = !unit;
+  $('#field-view-btn').setAttribute('aria-expanded',String(!!unit));
+  if (!unit) return;
+  $('#field-subject').textContent = equipmentProfile(game.players[0].faction,unit.type,game.map.future).name;
+  const fuel = fuelStatus(game,unit);
+  const freight = unit.freight;
+  const action = fuel || (freight ? FREIGHT_STATUS[freight.blockedReason || freight.phase] || '运输中' : unit.order ? '执行指令' : '待命');
+  $('#field-condition').textContent = r.field.awaitFirstShip ? '护航编队 · 等待首船' : action+' · 耐久 '+Math.ceil(100*unit.hp/unit.maxHp)+'%';
+  if (freight) $('#field-condition').textContent += freight.value>0 ? ' · 货值 '+freight.value : ' · 空载';
+}
+
+function toggleField() {
+  const r = state.renderer;
+  if (!r) return;
+  if (r.field) r.endField();
+  else if (!r.startField()) toast('目前没有可跟随的己方单位');
+  updateFieldPanel();
+}
+
 function frame(now, token) {
   if (!state.game || token !== state.loopToken) return;
   try { advanceFrame(now, token); }
@@ -459,7 +494,7 @@ function advanceFrame(now, token) {
   if (state.keys.has('arrowright') || state.keys.has('d-pan')) state.renderer.pan(320 * dt, 0);
   if (state.keys.has('arrowup') || state.keys.has('w-pan')) state.renderer.pan(0, -320 * dt);
   if (state.keys.has('arrowdown') || state.keys.has('s-pan')) state.renderer.pan(0, 320 * dt);
-  if (state.pointerPosition && !state.panning && !state.touchPoints.size && !state.game.paused && $('#modal').classList.contains('hidden')) {
+  if (!state.renderer.field && state.pointerPosition && !state.panning && !state.touchPoints.size && !state.game.paused && $('#modal').classList.contains('hidden')) {
     const { x, y } = state.pointerPosition, { width, height } = state.renderer.viewport;
     const edge = 16, dx = x < edge ? -1 : x > width - edge ? 1 : 0, dy = y < edge ? -1 : y > height - edge ? 1 : 0;
     if (dx || dy) state.renderer.pan(dx * 450 * dt, dy * 450 * dt);
@@ -483,7 +518,7 @@ function advanceFrame(now, token) {
   updateBuildingInspector(now);
   $('#zoom-level').textContent = `${Math.round(state.renderer.camera.zoom * 100)}%`;
   $('#battle-view-btn').setAttribute('aria-pressed', String(state.renderer.viewMode === 'immersive'));
-  if (now - state.lastUI > 180) { updateUI(); state.lastUI = now; }
+  if (now - state.lastUI > 180) { updateFieldPanel(); updateUI(); state.lastUI = now; }
   if (currentGame === state.game && (state.game.running || state.game.paused)) requestAnimationFrame(next => frame(next, token));
 }
 
@@ -891,7 +926,7 @@ function saveProgress(slot = 'manual', feedback = true) {
   if (state.game?.online) { if(feedback)toast('联网战局由服务器维护，刷新页面可重连');return false; }
   if (!state.game?.running) return false;
   try {
-    const save = state.game.toSave({ center: state.renderer ? { ...state.renderer.center } : undefined, zoom: state.renderer?.camera.zoom, groups: state.groups });
+    const save = state.game.toSave({ ...state.renderer?.commandView(), groups: state.groups });
     writeSave(localStorage, slot, save);
     if(state.game.campaign)saveCampaignCheckpoint(false,feedback&&slot==='manual');
     if (isDesktop()) desktopInvoke('desktop_backup', { slot, contents: JSON.stringify(save) }).catch(e => toast(`本地备份失败：${e}`, true));
@@ -939,7 +974,7 @@ async function loadProgress(slot) {
 async function exportProgress() {
   if (!state.game?.running) return;
   try {
-    const save = state.game.toSave({ center: state.renderer ? { ...state.renderer.center } : undefined, zoom: state.renderer?.camera.zoom, groups: state.groups });
+    const save = state.game.toSave({ ...state.renderer?.commandView(), groups: state.groups });
     if (isDesktop()) { if (await desktopInvoke('desktop_export', { contents: JSON.stringify(save) })) toast('存档文件已导出'); return; }
     const url = URL.createObjectURL(new Blob([JSON.stringify(save)], { type: 'application/json' }));
     const anchor = document.createElement('a'); anchor.href = url;
@@ -1151,7 +1186,7 @@ function drawCampaignPanel(root,g){
 }
 function saveCampaignCheckpoint(stageStart=false,feedback=true){
  const g=state.game;if(!g?.campaign||!g.running)return false;
- try{const save=g.toSave({center:{...state.renderer.center},zoom:state.renderer.camera.zoom});const text=encodeStoredSave(save);if(stageStart)localStorage.setItem(CAMPAIGN_FALLBACK_KEY,text);localStorage.setItem(CAMPAIGN_KEY,text);if(feedback)toast('连续战役检查点已保存');return true;}catch(e){toast(`检查点未能保存：${e.message}`,true);return false;}
+ try{const save=g.toSave(state.renderer.commandView());const text=encodeStoredSave(save);if(stageStart)localStorage.setItem(CAMPAIGN_FALLBACK_KEY,text);localStorage.setItem(CAMPAIGN_KEY,text);if(feedback)toast('连续战役检查点已保存');return true;}catch(e){toast(`检查点未能保存：${e.message}`,true);return false;}
 }
 function showCampaignMenu(){
  let exists=false;try{exists=!!localStorage.getItem(CAMPAIGN_KEY);}catch{}
@@ -1384,10 +1419,11 @@ function setupControls() {
     const key = event.key.toLowerCase();
     if (key === 'f' && !event.repeat) { event.preventDefault(); toggleFullscreen(); return; }
     if (key === 'b' && !event.repeat) { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed); return; }
+    if (key === 'v' && !event.repeat && $('#modal').classList.contains('hidden')) { event.preventDefault();toggleField();return; }
     if (key === 'm' && !event.repeat) { event.preventDefault(); state.cameraPanMode = !state.cameraPanMode; updatePanControl(); return; }
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) event.preventDefault();
     if (key.startsWith('arrow')) state.keys.add(key);
-    if (key === 'escape') { if(g.pendingAbility){g.pendingAbility=false;g.pendingNuclear=false;g.pendingCruise=null;updateUI(true);}else if (g.placingBuilding) { g.placingBuilding = false; updateUI(true); } else if (g.orderMode) { g.orderMode = null; clearOrderButtons(); } else if (!$('#modal').classList.contains('hidden')) closeModal(); else if (state.cameraPanMode) { state.cameraPanMode = false; updatePanControl(); } else showPause(); return; }
+    if (key === 'escape') { if(g.pendingAbility){g.pendingAbility=false;g.pendingNuclear=false;g.pendingCruise=null;updateUI(true);}else if (g.placingBuilding) { g.placingBuilding = false; updateUI(true); } else if (g.orderMode) { g.orderMode = null; clearOrderButtons(); } else if (!$('#modal').classList.contains('hidden')) closeModal(); else if (state.renderer.field) { state.renderer.endField();updateFieldPanel(); } else if (state.cameraPanMode) { state.cameraPanMode = false; updatePanControl(); } else showPause(); return; }
     if (!g.running || g.paused || !$('#modal').classList.contains('hidden')) return;
     if(g.isControlLocked(0)&&['a','p','s','u','r'].includes(key))return;
     if (key >= '1' && key <= '9') {
@@ -1421,6 +1457,18 @@ function setupControls() {
   $('#sidebar-close').addEventListener('click', () => setSidebarCollapsed(true));
   $('#pan-map-btn').addEventListener('click', () => { state.cameraPanMode = !state.cameraPanMode; updatePanControl(); });
   for (const [id, factor] of [['zoom-out-btn', 1 / 1.15], ['zoom-in-btn', 1.15]]) $( `#${id}`).addEventListener('click', () => { const r = state.renderer; if (r) r.zoomAt(factor, r.viewport.width / 2, r.viewport.height / 2); });
+  $('#field-view-btn').addEventListener('click',toggleField);
+  $('#field-return').addEventListener('click',()=>{state.renderer?.endField();updateFieldPanel();});
+  $('#field-freight').addEventListener('click',()=>{
+    const r=state.renderer;
+    if (!r?.field) return;
+    const ships=state.game.units.filter(u=>u.owner===0 && u.hp>0 && u.freight && !u.embarkedIn);
+    const next=ships[(ships.findIndex(u=>u.id===r.field.id)+1)%ships.length];
+    if (next) r.startField(false,next);
+    updateFieldPanel();
+  });
+  $('#field-turn').addEventListener('click',()=>state.renderer?.turnField());
+  $('#field-next').addEventListener('click',()=>{state.renderer?.startField(true);updateFieldPanel();});
   $('#battle-view-btn').addEventListener('click', () => { const r = state.renderer; if (r) r.setViewMode(r.viewMode === 'immersive' ? 'tactical' : 'immersive'); });
   $('#building-info').addEventListener('click', event => {
     const action = event.target.closest('[data-inspect]')?.dataset.inspect, g = state.game, id = state.inspectorId;
@@ -1658,6 +1706,11 @@ $('#map-select').addEventListener('change',updateMapRules);updateMapRules();
 setupMapDiscovery();
 if (location.protocol === 'file:') $('#desktop-download-link').href = 'https://www.daguojueqi.site/downloads/';
 setupControls();
+$('#quick-voyage-btn').hidden = candidateMode;
+$('#quick-voyage-btn').addEventListener('click',()=>{
+  if (candidateMode || state.loading) return;
+  state.launchChallenge='lifeline';state.launchVoyage=true;startGame();
+});
 setupQuickEntry({
   candidate: candidateMode,
   onContinue: () => $('#continue-btn').click(),
