@@ -67,6 +67,11 @@
           <button id="nuclear-alert" class="nuclear-alert" title="定位核威慑落区" aria-label="定位核威慑落区" hidden><i data-lucide="radiation"></i><span><strong>核威慑预警</strong><small id="nuclear-alert-detail"></small></span><i data-lucide="locate-fixed"></i></button>
           <div class="battle-hud top-left"><span class="hud-label">战区态势</span><strong id="battle-status">部署中</strong><span id="battle-objective">摧毁敌方指挥中心</span><span id="environment-status" hidden></span></div>
           <div class="battle-hud top-right"><span id="faction-short">请选择阵营</span><span class="divider"></span><span id="enemy-short">敌方：待确认</span></div>
+          <aside id="snow-opening" class="battle-tutorial" hidden aria-label="雪岭开局引导">
+            <header><strong>雪岭入海 · 首航</strong><button id="snow-opening-close" type="button">收起</button></header>
+            <p id="snow-opening-tip">先找到己方巡逻艇，再给它下达第一条航行指令。</p>
+            <button id="snow-opening-focus" type="button">定位并选中巡逻艇</button>
+          </aside>
           <aside id="battle-tutorial" class="battle-tutorial" hidden aria-label="入门教学"><header><strong id="tutorial-count">入门教学</strong><button id="tutorial-toggle" type="button" aria-expanded="true">收起</button></header><ol id="tutorial-steps"></ol></aside><div class="battle-hud bottom-left" id="selection-panel"><span class="hud-label">当前选择</span><strong>未选择单位</strong><span>左键选择 · 框选部队 · 右键下达命令</span></div>
           <p class="touch-battle-hint">单指拖图 · 双指缩放 · 点部队后选指令</p><div class="command-toolbar" id="command-toolbar"><button class="command-btn" id="cancel-order-btn" title="取消当前定位" hidden><i data-lucide="x"></i><span>取消定位</span></button>
             <button class="command-btn" id="move-btn" title="移动部队"><i data-lucide="move-up-right"></i><span>移动</span></button>

@@ -448,12 +448,13 @@ async function deployGame(save = null, onlinePayload = null) {
   playerTelemetry.activeBattle=state.game.battleId;
   playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
   playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
-  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.campaign && !state.snowIntroShown){
-    try { state.snowIntroShown=localStorage.getItem('gp-snow-intro-shown')==='1'; } catch { /* 仅在当前会话记住提示。 */ }
-    if(!state.snowIntroShown){
-      toast('先选中港口旁的巡逻艇。第一艘补给船抵港后，物资会转入资金。');
-      state.snowIntroShown=true;
-      try { localStorage.setItem('gp-snow-intro-shown','1'); } catch { /* 继续当前战局。 */ }
+  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.campaign && !state.game.challenge && !state.game.sandbox && !state.snowOpeningSeen){
+    try { state.snowOpeningSeen=localStorage.getItem('gp-snow-first-v2')==='1'; } catch { /* 仅在当前会话记录。 */ }
+    if(!state.snowOpeningSeen && state.game.activeUnits(0,'patrol').length) {
+      state.snowOpening=state.game;
+      $('#snow-opening').hidden=false;
+      $('#snow-opening-focus').hidden=false;
+      $('#snow-opening-tip').textContent='先找到己方巡逻艇，再给它下达第一条航行指令。';
     }
   }
   requestAnimationFrame(now => frame(now, token));
@@ -596,12 +597,41 @@ async function recoverBattleView() {
   } catch (error) { handleBattleFailure(error, retry); }
 }
 
+function closeSnowOpening() {
+  if(!state.snowOpening)return;
+  state.snowOpening=null;
+  state.snowOpeningSeen=true;
+  $('#snow-opening').hidden=true;
+  try { localStorage.setItem('gp-snow-first-v2','1'); } catch { /* 继续当前战局。 */ }
+}
+
+$('#snow-opening-close').addEventListener('click',closeSnowOpening);
+$('#snow-opening-focus').addEventListener('click',()=>{
+  const game=state.snowOpening;
+  if(!game || game!==state.game)return;
+  const ship=game.activeUnits(0,'patrol')[0];
+  if(!ship){closeSnowOpening();return;}
+  game.selectEntity(ship);
+  state.renderer.centerOn(ship.x,ship.y);
+  updateSelection();
+  $('#snow-opening-focus').hidden=true;
+  $('#snow-opening-tip').textContent='巡逻艇已选中。右键点击附近水面，或使用“移动”指令选择目的地。';
+});
+
 function updateUI(force = false) {
   const g = state.game;
   if(g)$('#cancel-order-btn').hidden=!(g.orderMode||g.pendingAbility||g.placingBuilding);
   if (!g) return;
   const p = g.players[0];
   $('#joint-move-btn').hidden=!commandEnabled(g);
+  if(state.snowOpening===g){
+    const patrol=g.activeUnits(0,'patrol')[0];
+    if(!patrol || g.time>=60 || !g.running)closeSnowOpening();
+    else if(g.commandIssued && patrol.order?.type==='move'){
+      closeSnowOpening();
+      toast('巡逻艇已收到航行指令。补给船抵港后，物资会自动转为资金。');
+    }
+  }
   updateBattleTutorial(g);
   updateAttackAlert();
   const nuclearWarnings=g.nuclearWarnings();$('#nuclear-alert').hidden=!nuclearWarnings.length;
@@ -1017,6 +1047,7 @@ function requestMainMenu() {
 }
 
 function returnToMenu() {
+  closeSnowOpening();
   if(state.game?.running) playerTelemetry.stage('left',state.game.mapId,playerTelemetry.attempt,state.game);
   backgroundPause.cancel();
   if(state.game?.online)onlineClient.leave();
@@ -1742,11 +1773,13 @@ $('#quick-voyage-btn').addEventListener('click',()=>{
 if(typeof IntersectionObserver==='function'){
   const cards=new IntersectionObserver(entries=>{
     for(const {target,isIntersecting} of entries)if(isIntersecting){
-      const mapId=target.dataset.mapChoice || ({land:'valleyTraining',snow:'snowtosea',cai:'caiStrait'})[target.dataset.quickPreset];
+      const mapId=target.dataset.mapChoice || target.dataset.growthMap || ({land:'valleyTraining',snow:'snowtosea',cai:'caiStrait'})[target.dataset.quickPreset];
       playerTelemetry.stage('shown',mapId,'menu');cards.unobserve(target);
     }
   });
   for(const c of document.querySelectorAll('[data-quick-preset]'))cards.observe(c);
+  const growth=$('#growth-content');
+  new MutationObserver(()=>{for(const c of growth.querySelectorAll('[data-growth-map]'))cards.observe(c)}).observe(growth,{childList:true});
   const list=$('#map-browser-list');
   new MutationObserver(()=>{for(const c of list.children)if(c.dataset.mapChoice)cards.observe(c)}).observe(list,{childList:true});
 }

@@ -5,7 +5,7 @@ export function setupMapDiscovery() {
   let category='recommended';
   const sync=()=>{const brief=mapBrief(select.value);summary.textContent=brief?`${brief.category} · ${brief.special}。${brief.tip}`:'';};
   const render=()=>{
-    const ids=discoverMaps([...select.options].map(o=>o.value),category,search.value);list.replaceChildren();
+    const ids=discoverMaps([...select.options].filter(o=>!o.disabled).map(o=>o.value),category,search.value);list.replaceChildren();
     document.querySelector('#map-browser-count').textContent=`找到 ${ids.length} 个战场`;
     for(const id of ids){const m=MAPS[id],b=mapBrief(id),card=document.createElement('button');card.type='button';card.className='map-browser-card';card.dataset.mapChoice=id;card.setAttribute('aria-pressed',String(id===select.value));card.innerHTML=mapSketch(id);
       for(const [tag,text] of [['strong',m.name],['small',`${b.category} · 基础尺寸 ${b.size} · 地形示意`],['span',b.tip],['small',b.special]]){const node=document.createElement(tag);node.textContent=text;card.append(node);}

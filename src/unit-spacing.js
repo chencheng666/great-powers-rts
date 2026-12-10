@@ -79,12 +79,15 @@ export function separateUnits(units, dt, canMove, time = 0, canOverlap = () => f
   };
   // 每轮重新索引，用小幅约束修正消除拥挤，不把单位瞬移到另一侧。
   for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
     const index = new UnitSpatialIndex(live);
     for (const a of live) for (const b of index.nearby(a)) {
-      if (a.id >= b.id || canOverlap(a, b) || canOverlap(b, a)) continue;
-      let dx = b.x - a.x, dy = b.y - a.y, distance = Math.hypot(dx, dy);
+      if (a.id >= b.id) continue;
+      let dx = b.x - a.x, dy = b.y - a.y;
       const minimum = unitRadius(a) + unitRadius(b) + 2;
-      if (distance >= minimum - .01) continue;
+      if (Math.abs(dx) >= minimum || Math.abs(dy) >= minimum) continue;
+      let distance = Math.hypot(dx, dy);
+      if (distance >= minimum - .01 || canOverlap(a,b) || canOverlap(b,a)) continue;
       if (distance < .001) { const angle = ((a.id * 13 + b.id * 7) % 32) * Math.PI / 16; dx = Math.cos(angle); dy = Math.sin(angle); distance = 1; }
       const push = Math.min((minimum - distance) / 2, dt * 60 / 3), nx = dx / distance, ny = dy / distance;
       const onAirportRoute = unit => unit.reinforcement?.cargo &&
@@ -92,8 +95,10 @@ export function separateUnits(units, dt, canMove, time = 0, canOverlap = () => f
       const aMobile = !(a.stunUntil > time) && !onAirportRoute(a), bMobile = !(b.stunUntil > time) && !onAirportRoute(b);
       const movedA = aMobile && shift(a, -nx * push, -ny * push);
       const movedB = bMobile && shift(b, nx * push, ny * push);
+      if (movedA || movedB) moved = true;
       if (!movedA && movedB) shift(b, nx * push, ny * push);
       if (!movedB && movedA) shift(a, -nx * push, -ny * push);
     }
+    if (!moved) break;
   }
 }

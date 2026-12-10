@@ -28,3 +28,13 @@ test('联网与结束状态不推进教学',()=>{
  const fake={running:true,online:true,selected:[1],ownedUnits:()=>[{id:1,order:{type:'move'}}],ownedBuildings:()=>[]};
  const p=createTutorial(fake);updateTutorial(p,fake);assert(p.done.every(x=>!x));fake.online=false;fake.running=false;updateTutorial(p,fake);assert(p.done.every(x=>!x));
 });
+
+test('多方、进阶和海战按入口展示，先锋试炼只从成长入口选择',()=>{
+ const ids=Object.keys(MAPS);
+ for(const [map,category] of [['frontier','advanced'],['sixfront','skirmish'],['ocean','sea'],['valleyTraining','beginner']]){
+   assert(discoverMaps(ids,category).includes(map));
+   assert.ok(mapBrief(map).tip);
+ }
+ assert(!discoverMaps(ids,'all').includes('commanderTrial'));
+ assert.equal(mapBrief('commanderTrial').category,'成长战场');
+});

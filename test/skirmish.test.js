@@ -52,3 +52,19 @@ test('连续寻路清除前一支部队的临时障碍和搜索状态',()=>{
   assert.deepEqual(reused,g.findPath(tank,goal,0));
   assert.deepEqual(reused,original);
 });
+
+test('寻路可以重试不同终点，并还原临时打开的地形和关闭的通道',async()=>{
+  const {NavigationGrid}=await import('../src/navigation-grid.js');
+  const {default:PF}=await import('pathfinding');
+  const finder=new PF.AStarFinder(), grid=new NavigationGrid(5,1);
+  grid.setWalkableAt(0,0,false);
+  grid.setTemporary(0,0,true);
+  grid.setTemporary(2,0,false);
+  assert.deepEqual(grid.search(finder,0,0,4,0),[]);
+  assert.deepEqual(grid.search(finder,0,0,1,0),[[0,0],[1,0]]);
+  grid.setTemporary(2,0,true);
+  assert.equal(grid.search(finder,4,0,0,0).length,5);
+  grid.restoreObstacles();
+  assert.equal(grid.isWalkableAt(0,0),false);
+  assert.equal(grid.isWalkableAt(2,0),true);
+});

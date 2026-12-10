@@ -19,6 +19,7 @@ import { applySandbox, sandboxSpeed, unlimitedAmmo, refillSandboxAmmo } from './
 import { emitBattleSound, weaponSound, impactSound, destructionSound } from './battle-sound.js';
 import {sixPoint} from './six-player-map.js';
 import PF from 'pathfinding';
+import { NavigationGrid } from './navigation-grid.js';
 import { createBattleId, legacyBattleId } from './battle-identity.js';
 import { unitCostFor, unitHealthFor } from './unit-specs.js';
 import { bridgeBlocksDirectShot } from './bridge-fire.js';
@@ -66,21 +67,6 @@ const crossesRect = (start, end, rect) => {
   return true;
 };
 let nextId = 1;
-
-// 寻路同步执行。每次还原静态地形，再叠加当前单位看得见的障碍。
-function resetNavigationGrid(grid, restoreTerrain) {
-  for (const row of grid.nodes) {
-    for (const node of row) {
-      if (restoreTerrain) node.walkable = node.terrainWalkable;
-      if (!node.opened) continue;
-      node.opened = false;
-      node.closed = false;
-      node.h = 0;
-      node.parent = null;
-    }
-  }
-  return grid;
-}
 
 export class Game {
   constructor(playerFaction, enemyFaction, events = {}, options = {}) {
@@ -1430,14 +1416,14 @@ export class Game {
     if (!this.moveWithAvoidance(u, point, dt, u.path.length ? 0 : stopDistance)&&this.time>=(u.blockedRepathAt||0)) { u.pathTimer = 0; u.path = [];u.blockedRepathAt=this.time+.35; }
   }
 
-  canOccupyUnit(unit, point) {
+  canOccupyUnit(unit, point, buildings = this.buildings) {
     if (point.x < 18 || point.x > this.world.width - 18 || point.y < 18 || point.y > this.world.height - 18) return false;
     const layer = unitLayer(unit);
     if (UNITS[unit.type].tags.includes('air')) return true;
     if (layer === 'naval' || layer === 'submerged') return !this.isNavalBlocked(point.x, point.y, Math.max(18, unitRadius(unit)));
     const radius = UNITS[unit.type].tags.includes('infantry') ? 6 : 14;
     // 老存档或拥挤出口中的重叠单位只能朝远离建筑的方向脱困，外部单位仍不能穿入。
-    return !this.isGroundBlocked(point.x, point.y, radius) && !this.buildings.some(b => {if(b.hp<=0)return false;const minimum=b.size*.45+radius,next=distance(b,point);if(next>=minimum)return false;const previous=Number.isFinite(unit.x)&&Number.isFinite(unit.y)?distance(b,unit):Infinity;return previous>=minimum||next<=previous+.001;});
+    return !this.isGroundBlocked(point.x, point.y, radius) && !buildings.some(b => {if(b.hp<=0)return false;const minimum=b.size*.45+radius;if(Math.abs(b.x-point.x)>=minimum||Math.abs(b.y-point.y)>=minimum)return false;const next=distance(b,point);if(next>=minimum)return false;const previous=Number.isFinite(unit.x)&&Number.isFinite(unit.y)?distance(b,unit):Infinity;return previous>=minimum||next<=previous+.001;});
   }
 
   moveWithAvoidance(unit, point, dt, stopDistance = 0) {
@@ -1456,10 +1442,15 @@ export class Game {
       nearby.push({ x: other.x, y: other.y, minimum, minimumSquared: minimum * minimum, collisionSquared: (separation - .01) ** 2,
         previousSquared: (Math.sqrt(squared) + .001) ** 2, freight: other.type === 'containerShip', known: unitLayer(other) === layer && (other.owner === unit.owner || this.canSeeEntity(unit.owner, other)) });
     }
+    // 这十一个候选终点距起点至多一个步长，共用同一批可能相交的建筑。
+    const nearbyBuildings = layer === 'ground' ? this.buildings.filter(b => {
+      const reach = b.size * .45 + 14 + amount;
+      return b.hp > 0 && Math.abs(b.x-unit.x) <= reach && Math.abs(b.y-unit.y) <= reach;
+    }) : this.buildings;
     let best = null, bestScore = Infinity;
     for (const turn of [0, .35, -.35, .7, -.7, 1.1, -1.1, 1.5, -1.5, 2.1, -2.1]) {
       const heading = angle + turn, next = { x: unit.x + Math.cos(heading) * amount, y: unit.y + Math.sin(heading) * amount };
-      if (!this.canOccupyUnit(unit, next)) continue;
+      if (!this.canOccupyUnit(unit, next, nearbyBuildings)) continue;
       if((layer==='ground'||this.map.snowToSea&&unit.type!=='containerShip'&&['naval','submerged'].includes(layer))&&nearby.some(other=>{if(other.freight)return false;const squared=(next.x-other.x)**2+(next.y-other.y)**2;return squared<other.collisionSquared&&squared<=other.previousSquared;}))continue;
       let score = distance(next, point) + Math.abs(turn) * amount * .08 + (turn < 0 ? amount * .015 : 0);
       if(unitLayer(unit)==='ground'&&unit.avoidUntil>this.time&&turn*unit.avoidSide<-.1)score+=amount*.85;
@@ -1496,20 +1487,20 @@ export class Game {
     const terrainKey = `${cell}:${terrainRadius}`;
     this.groundNavigation ??= new Map();
     if (!this.groundNavigation.has(terrainKey)) {
-      const terrain = new PF.Grid(cols, rows);
+      const terrain = new NavigationGrid(cols, rows);
       if (this.map.barriers.length || this.map.islands) for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
         if (this.isGroundBlocked((cx + .5) * cell, (cy + .5) * cell, terrainRadius)) terrain.setWalkableAt(cx, cy, false);
       }
-      for (const row of terrain.nodes) for (const node of row) node.terrainWalkable = node.walkable;
       this.groundNavigation.set(terrainKey, terrain);
     }
-    const grid = resetNavigationGrid(this.groundNavigation.get(terrainKey), true);
+    const grid = this.groundNavigation.get(terrainKey);
+    grid.restoreObstacles();
     for (const b of this.buildings) {
       if (b.hp <= 0 || !this.canSeeEntity(u.owner, b)) continue;
       const r = b.size * 0.49 + (UNITS[u.type].tags.includes('infantry') ? 4 : 11);
       for (let cy = Math.max(0, Math.floor((b.y - r) / cell)); cy <= Math.min(rows - 1, Math.floor((b.y + r) / cell)); cy++) {
         for (let cx = Math.max(0, Math.floor((b.x - r) / cell)); cx <= Math.min(cols - 1, Math.floor((b.x + r) / cell)); cx++) {
-          if (distance({ x: cx * cell + cell / 2, y: cy * cell + cell / 2 }, b) < r) grid.setWalkableAt(cx, cy, false);
+          if (distance({ x: cx * cell + cell / 2, y: cy * cell + cell / 2 }, b) < r) grid.setTemporary(cx, cy, false);
         }
       }
     }
@@ -1522,13 +1513,13 @@ export class Game {
       if (!parkedIds.has(other.id) && distance(other, goal) < radius + stopDistance) continue;
       for (let y = Math.max(0, Math.floor((other.y - radius) / cell)); y <= Math.min(rows - 1, Math.floor((other.y + radius) / cell)); y++) {
         for (let x = Math.max(0, Math.floor((other.x - radius) / cell)); x <= Math.min(cols - 1, Math.floor((other.x + radius) / cell)); x++) {
-          if (distance({ x: x * cell + cell / 2, y: y * cell + cell / 2 }, other) < radius) grid.setWalkableAt(x, y, false);
+          if (distance({ x: x * cell + cell / 2, y: y * cell + cell / 2 }, other) < radius) grid.setTemporary(x, y, false);
         }
       }
     }
     const sx = clamp(Math.floor(u.x / cell), 0, cols - 1), sy = clamp(Math.floor(u.y / cell), 0, rows - 1);
     let ex = clamp(Math.floor(goal.x / cell), 0, cols - 1), ey = clamp(Math.floor(goal.y / cell), 0, rows - 1);
-    grid.setWalkableAt(sx, sy, true);
+    grid.setTemporary(sx, sy, true);
     if (!grid.isWalkableAt(ex, ey)) {
       let best = Infinity, found = null;
       for (let radius = 1; radius <= 5; radius++) {
@@ -1545,7 +1536,7 @@ export class Game {
     }
     if (!grid.isWalkableAt(ex, ey)) return [];
     const finder = new PF.AStarFinder({ allowDiagonal: true, dontCrossCorners: true, heuristic: PF.Heuristic.octile });
-    let rawPath = finder.findPath(sx, sy, ex, ey, grid);
+    let rawPath = grid.search(finder,sx,sy,ex,ey);
     if ((!rawPath.length || u.navigationStalled) && u.order?.formation && parked.some(v => v.owner === u.owner && distance(v, goal) < 240) && distance(u, goal) < 500 && ['move', 'attackMove'].includes(u.order.type) && distance(u.order, goal) < 1) {
       // 已停稳的外圈可能封住编队内侧空位，只改派到实际可达的邻近集结位。
       const start = grid.getNodeAt(sx, sy), queue = [start], seen = new Set([start]);
@@ -1561,7 +1552,7 @@ export class Game {
       }
       const alternate = closest && { x: (closest.x + .5) * cell, y: (closest.y + .5) * cell };
       if (alternate && distance(alternate, goal) < 360 && (u.navigationStalled || closest !== start)) {
-        rawPath = finder.findPath(sx, sy, closest.x, closest.y, resetNavigationGrid(grid, false));
+        rawPath = grid.search(finder,sx,sy,closest.x,closest.y);
         if (rawPath.length) { u.order = { ...u.order, ...alternate }; u.pathGoal = ''; delete u.navigationProgress; u.navigationStalled = false; }
       }
     }

@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261210-depth-r1.zip",
+      "label": "4.0.1 · 战场导航与雪岭首航 · 免安装离线单机 ZIP",
+      "size": 67491695,
+      "sha256": "db054fbe3c7c3578c2db09cfadde344dbdff030cc70a5f434204843addf9cd8a",
+      "status": "从成长页进入先锋试炼，在雪岭定位巡逻艇，体验密集会战的寻路与避让优化。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261210-skirmish-r1.zip",
       "label": "4.0.1 · 多方遭遇战与共享军械库 · 免安装离线单机 ZIP",
       "size": 67490425,
@@ -1227,8 +1234,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261210-skirmish-r1.zip",
-  "webBuild": "20261210-skirmish-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261210-depth-r1.zip",
+  "webBuild": "20261210-depth-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

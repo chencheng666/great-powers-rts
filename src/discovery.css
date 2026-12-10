@@ -7,3 +7,6 @@
 #skirmish-rules { display:grid; gap:.55rem; padding:.65rem .85rem; border:1px solid #586657; }
 #skirmish-rules[hidden] { display:none; }
 #skirmish-rules label { display:flex; align-items:center; gap:.5rem; }
+
+#snow-opening p { margin:.5rem 0; }
+#snow-opening[hidden],#snow-opening-focus[hidden] { display:none; }
