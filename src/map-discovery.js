@@ -1,5 +1,10 @@
 import { MAPS, WORLD } from './data.js';
-export const RECOMMENDED_MAPS = ['snowtosea','confluence'];
+const ROTATING_MAPS = ['confluence','canyon','ocean','strategic'];
+const rotationStart = Date.parse('2026-12-10T00:00:00+08:00');
+export function recommendedMaps(now = Date.now()) {
+  const period = Math.max(0, Math.floor((now - rotationStart) / (14 * 86400000)));
+  return ['snowtosea', ROTATING_MAPS[period % ROTATING_MAPS.length]];
+}
 export const MAP_CATEGORIES = { recommended:'推荐战场', all:'全部', beginner:'入门陆战', land:'地面推进', sea:'海上与登陆', future:'月表科技', strategy:'战略与会战' };
 export function mapCategory(id) {
   const m=MAPS[id];
@@ -9,9 +14,15 @@ export function mapCategory(id) {
   if(m?.combinedArms||m?.strategic||m?.maxPlayers===6) return 'strategy';
   return ['ocean','strait','archipelago'].includes(id)?'sea':'land';
 }
-export function discoverMaps(ids, category='all', query='') {
+export function discoverMaps(ids, category='all', query='', now=Date.now()) {
   const needle=query.trim().toLowerCase();
-  return (category==='recommended'?RECOMMENDED_MAPS.filter(id=>ids.includes(id)):ids).filter(id=>MAPS[id]&&!MAPS[id].missionOnly&&(category==='all'||category==='recommended'&&RECOMMENDED_MAPS.includes(id)||mapCategory(id)===category)&&`${MAPS[id].name} ${MAPS[id].sector}`.toLowerCase().includes(needle));
+  const candidates=category==='recommended' ? recommendedMaps(now).filter(id=>ids.includes(id)) : ids;
+  return candidates.filter(id=>{
+    const map=MAPS[id];
+    if(!map || map.missionOnly)return false;
+    if(category!=='all' && category!=='recommended' && mapCategory(id)!==category)return false;
+    return (map.name+' '+map.sector).toLowerCase().includes(needle);
+  });
 }
 export function mapBrief(id) {
   const m=MAPS[id]; if(!m)return null;

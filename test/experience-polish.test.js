@@ -28,7 +28,7 @@ test('三种人员近远景保留各自服色和轮廓，不以职责色覆盖�
 });
 
 test('主地图与历史玩法能真实开局和存档恢复，推荐列表不删除原地图', () => {
-  assert.deepEqual(discoverMaps(Object.keys(MAPS), 'recommended'), ['snowtosea','confluence']);
+  assert.deepEqual(discoverMaps(Object.keys(MAPS),'recommended','',Date.parse('2026-12-10T00:00:00+08:00')), ['snowtosea','confluence']);
   const all = discoverMaps(Object.keys(MAPS));
   assert.ok(all.includes('strategic') && all.includes('sixfront') && all.includes('meridian'));
   for (const preset of Object.values(QUICK_PRESETS)) {
@@ -106,4 +106,11 @@ test('飞机与舰艇移动声分开合成，长循环无爆音、无无效值�
     signatures.add(samples.slice(2400,2410).join(','));
   }
   assert.equal(signatures.size,3); assert.equal(synthesizeMovement('不存在'),null);
+});
+
+test('推荐位每两周按北京时间轮换，固定雪岭和全部战场入口',()=>{
+  const ids=Object.keys(MAPS);
+  assert.deepEqual(discoverMaps(ids,'recommended','',Date.parse('2026-12-23T23:59:59+08:00')),['snowtosea','confluence']);
+  assert.deepEqual(discoverMaps(ids,'recommended','',Date.parse('2026-12-24T00:00:00+08:00')),['snowtosea','canyon']);
+  assert.ok(discoverMaps(ids,'all').includes('confluence'));
 });

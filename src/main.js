@@ -449,8 +449,12 @@ async function deployGame(save = null, onlinePayload = null) {
   playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
   playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
   if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.campaign && !state.snowIntroShown){
-    toast('先选中港口旁的巡逻艇。第一艘补给船抵港后，物资会转入资金。');
-    state.snowIntroShown=true;
+    try { state.snowIntroShown=localStorage.getItem('gp-snow-intro-shown')==='1'; } catch { /* 仅在当前会话记住提示。 */ }
+    if(!state.snowIntroShown){
+      toast('先选中港口旁的巡逻艇。第一艘补给船抵港后，物资会转入资金。');
+      state.snowIntroShown=true;
+      try { localStorage.setItem('gp-snow-intro-shown','1'); } catch { /* 继续当前战局。 */ }
+    }
   }
   requestAnimationFrame(now => frame(now, token));
   if (save) showModal('战局已恢复', `<p>${state.game.map.name} · ${seconds(state.game.time)} · ${state.game.faction.name}</p>`, `<button class="primary-btn" data-modal="resume">${icon('play')} 继续作战</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
