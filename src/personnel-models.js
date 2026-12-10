@@ -69,6 +69,20 @@ export function createPersonnel(type, { distant = false } = {}) {
     mesh(group,bodyLoft([[1.745,.113,.115,.010],[1.770,.113,.115,.010]],distant ? 8 : 16),dark,[0,0,0]);
     mesh(group,goggleSurface(distant ? 6 : 16,true),dark,[0,0,0]);
     mesh(group,goggleSurface(distant ? 6 : 16,false),lens,[0,0,0]);
+    // 头盔上的备用镜高于眼前镜片，使用同一镜片材质合批。
+    const helmetLens = goggleSurface(distant ? 6 : 16, false);
+    helmetLens.translate(0, -1.75, 0).scale(.95, .90, 1.09);
+    mesh(group, helmetLens, lens, [0, 1.847, 0]);
+    mesh(group, bodyLoft([[1.831,.133,.146],[1.852,.132,.144]], distant ? 8 : 16), dark, [0,0,0]);
+    if (!distant) {
+      const mount = [.004, 1.744, .141];
+      const bend = [.088, 1.69, .144];
+      const tip = [.135, 1.677, .068];
+      sphere(group, dark, mount, .032, [.74, 1.16, .64]);
+      limb(group, dark, mount, bend, .007);
+      limb(group, dark, bend, tip, .007);
+      sphere(group, dark, tip, .024, [.78, .83, 1.28]);
+    }
   } else {
     limb(group, skin, [0,1.51,0], [0,1.65,0], .058);
     sphere(group, skin, [.015,1.745,0], .126, [.86,1.11,.85]);
