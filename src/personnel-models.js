@@ -6,6 +6,27 @@ import { PERSONNEL_STYLES } from './personnel-identity.js';
 
 const compact = mergeParts;
 
+// 镜片沿脸颊向两侧弯折，鼻梁处向上收口。镜框比镜片略宽并退后一层。
+function goggleSurface(segments, frame) {
+  const positions = [], uv = [], indices = [];
+  const arc = frame ? 1.53 : 1.43;
+  const depth = frame ? .141 : .146;
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments, angle = (2 * t - 1) * arc;
+    const nose = Math.max(0, 1 - Math.abs(angle) / .42);
+    const bottom = 1.725 + .018 * nose + .012 * Math.abs(Math.sin(angle));
+    const x = .012 + depth * Math.cos(angle);
+    const z = (frame ? .122 : .125) * Math.sin(angle);
+    positions.push(x, bottom - (frame ? .005 : 0), z, x, 1.778 + (frame ? .004 : 0), z);
+    uv.push(t, 0, t, 1);
+    if (i) { const n = 2*i; indices.push(n-2,n-1,n,n,n-1,n+1); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(indices); g.computeVertexNormals(); return g;
+}
+
 export function createPersonnel(type, { distant = false } = {}) {
   const root = new THREE.Group(); root.name = type;
   const group = new THREE.Group(); group.name = 'upper_body'; root.add(group);
@@ -16,7 +37,7 @@ export function createPersonnel(type, { distant = false } = {}) {
   const dark = craftedMaterial('皮革与橡胶', '#252b2d', 'rubber', .87, 0);
   const armor = craftedMaterial('携行具', style.gear, 'fabric', .9, 0);
   const steel = craftedMaterial('武器金属', '#677176', 'coating', .5, .65);
-  const skin = new THREE.MeshStandardMaterial({ name: '皮肤', color: '#bb937c', roughness: .85 });
+  const skin = type === 'rifle' ? null : new THREE.MeshStandardMaterial({ name: '皮肤', color: '#bb937c', roughness: .85 });
   const shirt = craftedMaterial('衬衣与工程护具', engineer ? style.gear : '#dce5ed', 'fabric', .92, 0);
   const team = new THREE.MeshStandardMaterial({ name: '阵营标识', color: '#64d8e4', emissive: '#64d8e4', emissiveIntensity: .12, roughness: .7 });
   const mesh = (parent, geometry, material, position, rotation) => {
@@ -34,16 +55,34 @@ export function createPersonnel(type, { distant = false } = {}) {
   sphere(group, fabric, [-.015,.92,0], .15, [.8,.8,1.12]);
   box(group, dark, [0,.94,0], [.265,.055,.34]);
   box(group, spy || engineer ? steel : dark, [.145,.94,0], [.03,.035,.045]);
-  limb(group, skin, [0,1.51,0], [0,1.65,0], .058);
-  sphere(group, skin, [.015,1.745,0], .126, [.86,1.11,.85]);
-  sphere(group, skin, [.082,1.675,0], .056, [.6,.55,1]);
-  sphere(group, skin, [.13,1.724,0], .026, [1,.85,.65]);
-  for (const side of [-1,1]) {
-    sphere(group, skin, [.003,1.725,side*.11], .026, [.65,1,.55]);
-    if (!spy) {
-      sphere(group, dark, [.117,1.762,side*.043], .012, [.35,.6,1]);
-      box(group, dark, [.116,1.786,side*.044], [.012,.008,.034], [side*.1,0,0]);
+  if (type === 'rifle') {
+    const cloth = craftedMaterial('深灰布面罩', '#515759', 'fabric', .98, 0);
+    const lens = new THREE.MeshStandardMaterial({name:'烟黑护目镜',color:'#222c30',roughness:.18,metalness:.27});
+    // 从衣领一直收进头盔内沿，替换被遮住的脸，转头或换远景时都不会露出原五官。
+    const profile = [
+      [1.49,.080,.101],[1.58,.076,.084],[1.635,.087,.093,.013],
+      [1.685,.110,.104,.020],[1.72,.122,.109,.013],
+      [1.757,.105,.111,.013],[1.81,.097,.104]
+    ];
+    const silhouette = distant ? [profile[0], profile[2], profile[4], profile[6]] : profile;
+    mesh(group, bodyLoft(silhouette, distant ? 6 : 18), cloth, [0,0,0]);
+    mesh(group,bodyLoft([[1.745,.113,.115,.010],[1.770,.113,.115,.010]],distant ? 8 : 16),dark,[0,0,0]);
+    mesh(group,goggleSurface(distant ? 6 : 16,true),dark,[0,0,0]);
+    mesh(group,goggleSurface(distant ? 6 : 16,false),lens,[0,0,0]);
+  } else {
+    limb(group, skin, [0,1.51,0], [0,1.65,0], .058);
+    sphere(group, skin, [.015,1.745,0], .126, [.86,1.11,.85]);
+    sphere(group, skin, [.082,1.675,0], .056, [.6,.55,1]);
+    sphere(group, skin, [.13,1.724,0], .026, [1,.85,.65]);
+    for (const side of [-1,1]) {
+      sphere(group, skin, [.003,1.725,side*.11], .026, [.65,1,.55]);
+      if (!spy) {
+        sphere(group, dark, [.117,1.762,side*.043], .012, [.35,.6,1]);
+        box(group, dark, [.116,1.786,side*.044], [.012,.008,.034], [side*.1,0,0]);
+      }
     }
+  }
+  for (const side of [-1,1]) {
     const leg = new THREE.Group(); leg.name = side < 0 ? 'leg_left' : 'leg_right'; leg.position.set(-.01,.91,side*.105); root.add(leg);
     mesh(leg, bodyLoft([[-.44,.067,.075],[-.36,.079,.08],[-.32,.073,.078],[-.27,.086,.086],[-.10,.095,.089],[0,.09,.085]], distant ? 8 : 14), fabric, [0,0,0]);
     const knee = new THREE.Group(); knee.name = side < 0 ? 'knee_left' : 'knee_right'; knee.position.y = -.43; leg.add(knee);
@@ -52,7 +91,7 @@ export function createPersonnel(type, { distant = false } = {}) {
     box(knee, dark, [.033,-.437,0], [.21,.02,.142]);
     for (const x of [-.025,.015,.055,.085]) box(knee, dark, [x,-.45,0], [.015,.011,.14]);
     if (!spy) {
-      sphere(knee, armor, [.071,.0,0], .071, [.37,1.15,.88]);
+      sphere(knee, type === 'rifle' ? dark : armor, [.071,.0,0], .071, [.37,1.15,.88]);
       box(leg, fabric, [-.01,-.16,side*.075], [.10,.15,.025]);
       if (!distant) {
         box(knee, dark, [.079,-.045,0], [.009,.015,.10]);

@@ -1,2 +1,2 @@
 export const GAME_VERSION = '4.0.1';
-export const BUILD_ID = '20261208-field-camera-r1';
+export const BUILD_ID = '20261210-rifle-kit-r1';

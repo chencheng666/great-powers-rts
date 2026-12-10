@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261210-rifle-kit-r1.zip",
+      "label": "4.0.1 · 步枪兵面罩与护目镜 · 免安装离线单机 ZIP",
+      "size": 67487010,
+      "sha256": "e4173783f1970f5d73097afc1f1e76da96b7d42e4f344249c652c902fefd0da0",
+      "status": "步枪兵换上深灰布面罩与烟黑护目镜。进入随队现场即可近看，头盔与阵营肩章仍可辨认。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261208-field-camera-r1.zip",
       "label": "4.0.1 · 随队现场与随船试航 · 免安装离线单机 ZIP",
       "size": 67486689,
@@ -1195,7 +1202,7 @@
     }
   ],
   "webReleaseTag": "v4.0.1",
-  "updatedAt": "2026-12-08",
+  "updatedAt": "2026-12-10",
   "archiveTags": [
     "v4.0.0",
     "v3.9.2",
@@ -1213,8 +1220,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261208-field-camera-r1.zip",
-  "webBuild": "20261208-field-camera-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261210-rifle-kit-r1.zip",
+  "webBuild": "20261210-rifle-kit-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

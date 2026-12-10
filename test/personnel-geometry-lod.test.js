@@ -15,3 +15,17 @@ for(const type of ['rifle','engineer','scout'])test(`${type}：远景减面超�
  lod.traverse(m=>{if(m.isMesh){const colors=m.geometry.attributes.color;assert.equal(colors.count,m.geometry.attributes.position.count);for(let i=0;i<colors.count;i++)if(Math.abs(colors.getX(i)-color.r)<1e-5&&Math.abs(colors.getY(i)-color.g)<1e-5&&Math.abs(colors.getZ(i)-color.b)<1e-5)teamFound=true;for(const name of ['position','normal','uv','color'])for(const v of m.geometry.attributes[name].array)assert.ok(Number.isFinite(v));}});
  assert.equal(teamFound,expectedTeam);for(const [mesh,geometry,positions]of nearGeometry){assert.equal(mesh.geometry,geometry);assert.deepEqual(mesh.geometry.attributes.position.array,positions);}
 });
+
+test('步枪兵在两档细节下都遮住面部，工程师和侦察兵沿用原造型', () => {
+  for (const distant of [false, true]) {
+    for (const type of ['rifle', 'engineer', 'scout']) {
+      const names = new Set();
+      createPersonnel(type, { distant }).traverse(part => {
+        if (part.isMesh) names.add(part.material.name);
+      });
+      assert.equal(names.has('深灰布面罩'), type === 'rifle');
+      assert.equal(names.has('烟黑护目镜'), type === 'rifle');
+      assert.equal(names.has('皮肤'), type !== 'rifle');
+    }
+  }
+});
