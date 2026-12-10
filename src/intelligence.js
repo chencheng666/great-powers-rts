@@ -11,9 +11,10 @@ const ground=u=>!UNITS[u.type].tags.some(t=>['air','ship','logistics'].includes(
 export const intelligenceCombat={
   isControlLocked(side) {
     const p=this.players[side],source=this.getEntity(p.cyberSourceId);
-    return p.cyberLockedUntil>this.time&&source?.kind==='building'&&source.owner!==side&&source.type===(frontlineEnabled(this)?'hq':'super')&&source.hp>0&&this.hasPower(source.owner);
+    return p.cyberLockedUntil>this.time&&source?.kind==='building'&&!this.isAlly(source.owner,side)&&source.type===(frontlineEnabled(this)?'hq':'super')&&source.hp>0&&this.hasPower(source.owner);
   },
   launchCyber(side) {
+    if(this.strategicEnabled===false)return false;
     const targetSide=this.nearestEnemySide(side);if(targetSide===undefined)return false;
     const p=this.players[side],source=this.ownedBuildings(side,frontlineEnabled(this)?'hq':'super')[0];
     if(this.isControlLocked(side)||!source||!this.hasPower(side)||p.cyberCharge<INTELLIGENCE_RULES.cyberCharge||p.credits<INTELLIGENCE_RULES.cyberCost||p.cyberPending)return false;
@@ -50,7 +51,7 @@ export const intelligenceCombat={
   updateSpecialOrder(u,dt) {
     const order=u.order;if(!order||!['infiltrate','defuse','collect'].includes(order.type))return false;
     const target=this.getEntity(order.targetId);
-    const valid=target&&(order.type==='infiltrate'?u.type==='scout'&&target.kind==='building'&&target.owner!==u.owner&&target.hp>0&&!target.sabotage&&this.canSeeEntity(u.owner,target):order.type==='defuse'?u.type==='engineer'&&target.kind==='building'&&target.owner===u.owner&&target.hp>0&&target.sabotage:target.kind==='resource'&&target.type!=='depot'&&target.amount>0&&ground(u)&&(target.type==='cache'||['engineer','harvester','supply'].includes(u.type)));
+    const valid=target&&(order.type==='infiltrate'?u.type==='scout'&&target.kind==='building'&&!this.isAlly(target.owner,u.owner)&&target.hp>0&&!target.sabotage&&this.canSeeEntity(u.owner,target):order.type==='defuse'?u.type==='engineer'&&target.kind==='building'&&target.owner===u.owner&&target.hp>0&&target.sabotage:target.kind==='resource'&&target.type!=='depot'&&target.amount>0&&ground(u)&&(target.type==='cache'||['engineer','harvester','supply'].includes(u.type)));
     if(!valid){u.order=null;u.path=[];return true;}
     const reach=target.kind==='building'?target.size*.48+16:34;
     if(distance(u,target)>reach){order.progress=0;this.moveUnit(u,target,dt,reach-4);return true;}

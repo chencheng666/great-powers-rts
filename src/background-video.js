@@ -6,7 +6,7 @@ const sources = [
 ];
 const poster = new URL('../assets/videos/battle-montage-poster-20261026.jpg', import.meta.url).href;
 
-export function setupMenuVideo(environment = globalThis, reportPlaybackError = () => {}) {
+export function setupMenuVideo(environment = globalThis, reportPlaybackError = () => {}, reportState = () => {}) {
   const { document, navigator, innerWidth } = environment;
   const video = document.querySelector('#menu-background-video'), button = document.querySelector('#menu-video-toggle'), menu = document.querySelector('#start-screen');
   const reduced = environment.matchMedia('(prefers-reduced-motion: reduce)');
@@ -26,6 +26,7 @@ export function setupMenuVideo(environment = globalThis, reportPlaybackError = (
   function nextSource() {
     ++generation;
     index++;
+    if(index>=supported.length)reportState('videoFallback');
     video.dataset.backgroundState = 'switching';
     release();
     sync();
@@ -74,6 +75,7 @@ export function setupMenuVideo(environment = globalThis, reportPlaybackError = (
     try { Promise.resolve(video.play()).catch(rejected); } catch (error) { rejected(error); }
   }
 
+  video.addEventListener('playing',()=>{if(index>0)reportState('videoRecovered')});
   button.addEventListener('click', () => {
     if (index >= supported.length) { index = 0; stopped = false; }
     else stopped = !stopped;

@@ -1,3 +1,4 @@
+import {queueEquipment,startProduction} from './skirmish.js';
 import { UNITS } from './data.js';
 import { FRONTLINE_BUILDINGS, FRONTLINE_CAPACITY, frontlineBuilding, reinforcementProducer } from './frontline-rules.js';
 import { productionDuration } from './battlefield-details.js';
@@ -43,7 +44,7 @@ export const frontlineOperations = {
       this.assignReinforcementHome(u,this.reinforcementHome(u.owner,u.type));
     }
   },
-  queueReinforcement(side,type) {
+  queueReinforcement(side,type,origin=this.players[side].faction) {
     const d=UNITS[type],p=this.players[side];
     if(!this.hasBuilding(side,'hq')||!d?.producer)return false;
     const domain=reinforcementDomain(type);
@@ -51,14 +52,14 @@ export const frontlineOperations = {
     const producer=reinforcementProducer(this,type);
     const home=this.ownedBuildings(side,producer).filter(b=>b.queue.length+Number(!!b.active)<6).sort((a,b)=>a.queue.length+Number(!!a.active)-b.queue.length-Number(!!b.active)||a.id-b.id)[0];
     if(!home)return false;
-    home.queue.push(type);
+    queueEquipment(this,home,type,origin);
     if(side===0){this.events.notice?.(`${d.name}增援已申请${domain?'，编制位置已预留':''}`);this.events.voice?.('queued');}
     return true;
   },
   updateReinforcementQueue(b,dt) {
     if(!['refinery','airfield','dock'].includes(b.type))return;
     if(!this.hasBuilding(b.owner,'hq')||!this.hasPower(b.owner)||this.isControlLocked(b.owner))return;
-    if(!b.active&&b.queue.length)b.active={type:b.queue.shift(),progress:0,paid:0};
+    if(!b.active&&b.queue.length)b.active=startProduction(b);
     const q=b.active;if(!q)return;
     const duration=productionDuration(this,b,q.type),cost=this.unitCost(b.owner,q.type),p=this.players[b.owner];
     const need=Math.min(cost-q.paid,cost/duration*dt);
@@ -73,9 +74,9 @@ export const frontlineOperations = {
     if(!sea){entry.x=clamp(home.x+(b.owner%2?-200:200),this.world.width);entry.y=home.y<this.world.height/2?70:this.world.height-70;}
     const spawn=sea?this.findSpawn(entry.x,entry.y,q.type):entry;
     if(!spawn){b.spawnRetryAt=this.time+1;return;}
-    const u=this.spawnUnit(b.owner,domain?q.type:'freightPlane',spawn.x,spawn.y);
+    const u=this.spawnUnit(b.owner,domain?q.type:'freightPlane',spawn.x,spawn.y,false,domain?q.equipmentId:null);
     if(domain)this.assignReinforcementHome(u,home);
-    u.reinforcement={type:q.type,homeId:home.id,phase:'inbound',startedAt:this.time,rally:b.rallyPoint?{...b.rallyPoint}:null};
+    u.reinforcement={...(q.equipmentId?{equipmentId:q.equipmentId}:{}),type:q.type,homeId:home.id,phase:'inbound',startedAt:this.time,rally:b.rallyPoint?{...b.rallyPoint}:null};
     u.order=domain==='carrier'?{type:'board',targetId:home.id}:{type:'rearm',...(domain?{homeId:home.id}:{})};
     u.angle=u.turretAngle=Math.atan2(home.y-u.y,home.x-u.x);
     b.active=null;
@@ -134,7 +135,7 @@ export const frontlineOperations = {
     if(r.progress<3)return true;
     const spawn=this.findSpawn(target.x,target.y,r.type);
     if(!spawn)return true;
-    const payload=this.spawnUnit(u.owner,r.type,spawn.x,spawn.y);
+    const payload=this.spawnUnit(u.owner,r.type,spawn.x,spawn.y,false,r.equipmentId);
     payload.deliveryUntil=this.time+3;payload.deliveryKind='parachute';
     if(r.rally)payload.order={type:'move',...this.resolveMoveGoal(payload,r.rally.x,r.rally.y)};
     r.phase='outbound';r.departedAt=this.time;u.order=null;

@@ -12,7 +12,7 @@ function locationDetail(value, environment) {
 // 只提取白名单标识和同源文件位置，不上报错误原文、完整堆栈、URL参数或玩家输入。
 export function errorDetail(error, { environment = globalThis, stage = '', filename = '', line = 0, column = 0 } = {}) {
   const parts = [names.has(error?.name) ? error.name : 'Error'];
-  if (['startup','frame','context','rejection'].includes(stage)) parts.push(`stage:${stage}`);
+  if (['startup','frame','context','rejection','menu'].includes(stage)) parts.push(`stage:${stage}`);
   const message = typeof error?.message === 'string' ? error.message : '';
   const code = ['embedded-decode', 'webgl-unavailable'].includes(error?.code) ? error.code
     : error?.name === 'AbortError' && /play\(\).*interrupt|media.*playback.*abort/i.test(message) ? 'media-interrupted'

@@ -4,6 +4,13 @@
   "createdAt": "2026-11-17T02:23:13.902359+00:00",
   "files": [
     {
+      "name": "packages/Great-Powers-RTS-v4.0.1-20261210-skirmish-r1.zip",
+      "label": "4.0.1 · 多方遭遇战与共享军械库 · 免安装离线单机 ZIP",
+      "size": 67490233,
+      "sha256": "ec6d24e16dbf1745f59682859bd264327188cd1eb3fd4d2a9ffe75235eb9cbb2",
+      "status": "雪岭入海与六域会战支持自选电脑人数、3 对 3 和跨阵营装备。"
+    },
+    {
       "name": "packages/Great-Powers-RTS-v4.0.1-20261210-rifle-kit-r2.zip",
       "label": "4.0.1 · 步枪兵双层镜与耳麦 · 免安装离线单机 ZIP",
       "size": 67486996,
@@ -1220,8 +1227,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261210-rifle-kit-r2.zip",
-  "webBuild": "20261210-rifle-kit-r2",
+  "offlineFile": "packages/Great-Powers-RTS-v4.0.1-20261210-skirmish-r1.zip",
+  "webBuild": "20261210-skirmish-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

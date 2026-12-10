@@ -28,7 +28,7 @@ test('三种人员近远景保留各自服色和轮廓，不以职责色覆盖�
 });
 
 test('主地图与历史玩法能真实开局和存档恢复，推荐列表不删除原地图', () => {
-  assert.deepEqual(discoverMaps(Object.keys(MAPS), 'recommended'), ['snowtosea']);
+  assert.deepEqual(discoverMaps(Object.keys(MAPS), 'recommended'), ['snowtosea','confluence']);
   const all = discoverMaps(Object.keys(MAPS));
   assert.ok(all.includes('strategic') && all.includes('sixfront') && all.includes('meridian'));
   for (const preset of Object.values(QUICK_PRESETS)) {

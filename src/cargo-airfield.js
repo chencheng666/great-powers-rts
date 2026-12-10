@@ -70,7 +70,7 @@ export function updateCargoAirfield(game, plane, dt) {
       if (game.time < cargo.readyAt) break;
       const point = game.findSpawn(path.unload.x, path.unload.y, request.type, 12, p => p.y > path.apron.y + 13 && gap(p, path.unload) <= 115);
       if (!point) break;
-      const payload = game.spawnUnit(plane.owner, request.type, point.x, point.y);
+      const payload = game.spawnUnit(plane.owner, request.type, point.x, point.y,false,request.equipmentId);
       payload.deliveryUntil = game.time + 1.4;
       payload.deliveryKind = 'landed';
       if (request.rally) payload.order = { type: 'move', ...game.resolveMoveGoal(payload, request.rally.x, request.rally.y) };

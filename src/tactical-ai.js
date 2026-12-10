@@ -1,4 +1,5 @@
-import { UNITS, supportsMap } from './data.js';
+import { unitMapSupports } from './unit-roster.js';
+import { UNITS } from './data.js';
 
 export function knownThreats(game, side) {
   const units = game.enemyUnits(side).filter(u => game.canSeeEntity(side, u));
@@ -16,7 +17,7 @@ export function aiCounterUnit(game, side, choices, domain = 'ground') {
     : [['abm',Math.max(game.nuclearEnabled?2:0,Math.min(3,threats.ballistic)),5],['aa', Math.ceil(threats.air / 2), 3], ['laser', Math.ceil(threats.drones / 3), 4], ['loiterer', Math.ceil(threats.armor / 3), 2], ['rocket', Math.ceil((threats.armor + threats.forts * 2) / 4), 2], ['supply', ground >= 4 ? 1 : 0, 1]];
   const available = demands.filter(([type, desired]) => {
     const d = UNITS[type];
-    return choices.includes(type) && desired > (counts.get(type) || 0) && supportsMap(d.map, game.mapId) && (!d.faction || d.faction === game.players[side].faction) && (!d.requires || game.hasBuilding(side, d.requires)) && game.hasBuilding(side, d.producer);
+    return choices.includes(type) && desired > (counts.get(type) || 0) && unitMapSupports(type,game) && (game.sharedArsenal || !d.faction || d.faction === game.players[side].faction) && (!d.requires || game.hasBuilding(side, d.requires)) && game.hasBuilding(side, d.producer);
   });
   available.sort((a, b) => (b[1] - (counts.get(b[0]) || 0)) * b[2] - (a[1] - (counts.get(a[0]) || 0)) * a[2]);
   return available[0]?.[0] || null;

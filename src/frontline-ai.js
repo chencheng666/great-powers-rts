@@ -1,6 +1,6 @@
 import { commandEnabled } from './command-doctrines.js';
-import { UNITS, supportsMap } from './data.js';
-import { unitAllowedInRoster } from './unit-roster.js';
+import { UNITS } from './data.js';
+import { unitMapSupports, unitAllowedInRoster } from './unit-roster.js';
 import { reinforcementProducer } from './frontline-rules.js';
 import { snowLandConnected } from './snow-to-sea.js';
 import { knownThreats, retreatAIUnits } from './tactical-ai.js';
@@ -42,7 +42,7 @@ export const frontlineAI = {
       if(threat)return {phase:'defend',...threat};
     }
     if(commandEnabled(this)&&this.victoryMode==='annihilation'&&this.time>240&&this.players[side].frontlineContacts.length)return {phase:'advance',...this.players[side].frontlineContacts[0]};
-    const sites=this.beacons.filter(s=>s.owner!==side&&this.hasExploredFor(side,s.x,s.y)&&snowLandConnected(this.map,home,s));
+    const sites=this.beacons.filter(s=>!this.isAlly(side,s.owner)&&this.hasExploredFor(side,s.x,s.y)&&snowLandConnected(this.map,home,s));
     if(sites.length)return {phase:'advance',...sites.sort((a,b)=>distance(home,a)-distance(home,b))[0]};
     const enemy=this.enemyBuildings(side).filter(b=>this.canSeeEntity(side,b)&&snowLandConnected(this.map,home,b));
     if(enemy.length)return {phase:'advance',...enemy.sort((a,b)=>distance(a,home)-distance(b,home))[0]};
@@ -66,9 +66,9 @@ export const frontlineAI = {
     const committed=this.ownedBuildings(side).reduce((n,b)=>n+b.queue.reduce((v,t)=>v+this.unitCost(side,t),0)+(b.active?Math.max(0,this.unitCost(side,b.active.type)-b.active.paid):0),0);
     const budget=p.credits-(fuelEnabled(this)?850:this.economyMode==='convoy'?600:450)-committed-(p.buildQueue?Math.max(0,600-p.buildQueue.paid):0);
     const choose=(choices)=>choices.find(type=>{
-      const d=UNITS[type];return d&&fuelUnitAvailable(this,type)&&unitAllowedInRoster(type,this.map)&&supportsMap(d.map,this.mapId)&&(!d.faction||d.faction===p.faction)&&(!d.requires||this.hasBuilding(side,d.requires))&&this.ownedBuildings(side,reinforcementProducer(this,type)).length&&budget>=this.unitCost(side,type);
+      const d=UNITS[type];return d&&fuelUnitAvailable(this,type)&&unitAllowedInRoster(type,this.map)&&unitMapSupports(type,this)&&(this.sharedArsenal||!d.faction||d.faction===p.faction)&&(!d.requires||this.hasBuilding(side,d.requires))&&this.ownedBuildings(side,reinforcementProducer(this,type)).length&&budget>=this.unitCost(side,type);
     });
-    const sites=[...this.oil,...this.beacons,...this.resourceSites.filter(s=>s.type==='depot')].filter(s=>s.owner!==side&&this.hasExploredFor(side,s.x,s.y)&&snowLandConnected(this.map,home,s));
+    const sites=[...this.oil,...this.beacons,...this.resourceSites.filter(s=>s.type==='depot')].filter(s=>!this.isAlly(side,s.owner)&&this.hasExploredFor(side,s.x,s.y)&&snowLandConnected(this.map,home,s));
     const ground=this.activeUnits(side).filter(u=>UNITS[u.type].damage>0&&!UNITS[u.type].tags.some(t=>['ship','air'].includes(t)));
     const needs=[...(this.economyMode==='mining'&&count('harvester')<2?['harvester']:[]),...(count('scout')<1?['scout']:[]),...(sites.length&&count('engineer')<2?['engineer']:[]),...(threats.air>0&&count('aa')<Math.max(1,Math.ceil(threats.air/2))?['aa']:[]),...(ground.length>=3&&count('supply')<2?['supply']:[])];
     const strategic=this.time>55&&ground.length>=3?(count('fighter')<1?'fighter':count('frigate')<1?'frigate':fuelEnabled(this)&&this.time>100&&count('tanker')<1?'tanker':fuelEnabled(this)&&this.time>125&&count('supplyShip')<1?'supplyShip':count('airlift')<1?'airlift':count('landing')+count('amphibious')<1?(commandEnabled(this)&&side%2===0?'amphibious':'landing'):this.time>240&&count('destroyer')<1?'destroyer':this.time>420&&count('carrier')<1?'carrier':null):null;
@@ -76,6 +76,8 @@ export const frontlineAI = {
     p.aiSavingsTarget=strategic||null;
     if(!strategicOrdered&&pending<4&&budget>150){
       const cycle=['tank','rifle','aa','tank','rocket','supply','rifle','loiterer'];
+      if(this.sharedArsenal)cycle.push('ghost');
+      if(this.map.scienceArsenal)cycle.push('railgun','elite','laser','aegis','relay');
       const type=choose([...needs,...(!strategic&&ground.length<this.difficulty.combatLimit?[cycle[p.aiUnitCount%cycle.length]]:[])]);
       if(type&&this.queueAIUnit(type,side))p.aiUnitCount++;
     }

@@ -39,7 +39,7 @@ test('真实客户端错误监听只发送脱敏定位，取消背景不产生�
   const video={tagName:'VIDEO',src:'https://example.test/assets/movie.mp4',dataset:{backgroundState:'suspended'},getAttribute:()=>null,error:{code:1}};
   handlers.get('error')({target:video});await client.flush();
   assert.equal(requests.filter(r=>r.error==='resource').length,0);
-  assert.equal(requests.find(r=>r.error==='script').errorDetail,'TypeError render.js line:10 col:4');
+  assert.equal(requests.find(r=>r.error==='script').errorDetail,'TypeError stage:menu render.js line:10 col:4');
   now=61000;handlers.get('unhandledrejection')({reason:error});await client.flush();
   assert.match(requests.filter(r=>r.error==='script').at(-1).errorDetail,/stage:rejection render.js:10:4/);
   assert.ok(!JSON.stringify(requests).includes('private'));assert.ok(!JSON.stringify(requests).includes('私信'));client.destroy();

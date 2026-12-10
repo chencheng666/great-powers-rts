@@ -133,3 +133,14 @@ test('来源仅首次白名单归因，跨日结算按对局去重且排除未�
  session(f.db,{id:'session-source-0002',source:'private-secret',context:context('battle-other-0002')});
  const next=f.db.report({from:'2026-10-20',to:'2026-10-21'});assert.ok(next.sources.some(s=>s.label==='direct'));assert.equal(next.outcomes[0].wins,1);assert.equal(next.outcomes[0].losses,0);
 });
+
+test('地图阶段按会话和部署尝试去重，五分钟关联真实战局', t=>{
+  const {db,next}=fixture(t), client=session(db);
+  const attempt='attempt-test-0001',battleId=context().battleId;
+  for(const event of ['shown','deploy','ready','ready','command']){
+    client.send(0,{milestone:{event,mapId:'valley',attempt,battleId}});
+  }
+  for(let i=0;i<20;i++){next(15000);client.send(15000);}
+  const [row]=db.report().stages;
+  assert.deepEqual([row.label,row.shown,row.starts,row.ready,row.commands,row.five],['valley',1,1,1,1,1]);
+});

@@ -796,7 +796,7 @@ export class Renderer {
         site.teamMaterials = [...local.values()];
       }
       site.owner = entity.owner;
-      const color = teamVisual(site.owner).color;
+      const color = teamVisual(site.owner,0,this.game).color;
       for (const material of site.teamMaterials) {
         material.color.set(color);
         material.emissive.set(color);
@@ -1055,7 +1055,7 @@ export class Renderer {
     const before = this.screenToWorld(sx, sy); this.camera.zoom = clamp(this.camera.zoom * factor, .45, 2.4); this.updateCamera(); const after = this.screenToWorld(sx, sy); this.center.x += before.x - after.x; this.center.y += before.y - after.y; this.clampCamera(); this.updateCamera(); this.updateFoliageLayers(); }
 
   createEntity(entity) {
-    const color = teamVisual(entity.owner).color, name = equipmentModel(this.game.players[entity.owner].faction, entity.type, this.game.map.future);
+    const color = teamVisual(entity.owner,0,this.game).color, name = equipmentModel(entity.equipmentFaction || this.game.players[entity.owner].faction, entity.type, this.game.map.future);
     const model = createModel(frontlineEnabled(this.game)&&entity.type==='refinery'?'frontlineWarehouse':name, color);
     const localResources=[];
     const harbor = entity.type === 'dock' && islandHarbor(this.game.map, entity);
@@ -1233,7 +1233,7 @@ export class Renderer {
         }
       }
       const geometry = this.track(new THREE.BufferGeometry()); geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      const material = this.track(new THREE.LineBasicMaterial({ color: teamVisual(entity.owner).color, transparent: true, opacity: .85, depthWrite: false, toneMapped: false }));
+      const material = this.track(new THREE.LineBasicMaterial({ color: teamVisual(entity.owner,0,this.game).color, transparent: true, opacity: .85, depthWrite: false, toneMapped: false }));
       this.identityStyles.set(key, { geometry, material });
     }
     const { geometry, material } = this.identityStyles.get(key);
@@ -1313,7 +1313,7 @@ export class Renderer {
       }
       // 异步素材到达后，只替换相应飞机的显示对象，不重置单位、命令或对局状态。
       if(cached&&!cached.model.userData.openAsset&&['bomber','ewPlane','navalFighter','navalStrike'].includes(entity.type)&&!this.game.map.future){
-        const name=equipmentModel(this.game.players[entity.owner].faction,entity.type);
+        const name=equipmentModel(entity.equipmentFaction || this.game.players[entity.owner].faction,entity.type);
         if(visualLibrary().models.get(name)?.userData.openAsset==='free-aircraft'){
           if(cached.airShadow){this.scene.remove(cached.airShadow);cached.airShadow.material.dispose();}
           cached.exhausts.forEach(sprite=>sprite.material.dispose());this.scene.remove(cached.model,cached.ring,cached.identity);
@@ -1512,7 +1512,7 @@ export class Renderer {
           if(mesh&&mesh.userData.deckTemplateKey!==key){entry.model.remove(mesh);entry.deckModels.delete(plane.id);mesh=null;}
           if (!mesh) {
             if(!this.deckTemplates.has(key)){
-              const template=hasOpenTemplate?createModel(parkedName,teamVisual(entity.owner).color):createCarrierParkedAircraft(plane.type,teamVisual(entity.owner).color),resources=new Set();
+              const template=hasOpenTemplate?createModel(parkedName,teamVisual(entity.owner,0,this.game).color):createCarrierParkedAircraft(plane.type,teamVisual(entity.owner,0,this.game).color),resources=new Set();
               template.traverse(m=>{if(m.isMesh){resources.add(m.geometry);resources.add(m.material);}});resources.forEach(r=>this.track(r));this.deckTemplates.set(key,template);
             }
             mesh = this.deckTemplates.get(key).clone(true);
@@ -1531,7 +1531,7 @@ export class Renderer {
         if(detailed)for(const item of landingCargoLayout(passengers)){
           const {unit}=item;let cargo=entry.deckModels.get(unit.id);
           if(!cargo){
-            cargo=createModel(equipmentModel(this.game.players[entity.owner].faction,unit.type),teamVisual(entity.owner).color);
+            cargo=createModel(equipmentModel(this.game.players[entity.owner].faction,unit.type),teamVisual(entity.owner,0,this.game).color);
             if(UNITS[unit.type].tags.includes('infantry')){
               this.personnelTemplates||=new Map();const key=`cargo:${unit.type}:${entity.owner}`;
               if(!this.personnelTemplates.has(key))this.personnelTemplates.set(key,personnelLOD(cargo,value=>this.track(value)));
@@ -1792,7 +1792,7 @@ export class Renderer {
       active.add(p.id);
       let model = this.projectileModels.get(p.id);
       if (!model) {
-        const color = teamVisual(p.owner).color;
+        const color = teamVisual(p.owner,0,this.game).color;
         if (['wing', 'loitering'].includes(p.kind)) {
           model = createModel(p.kind === 'wing' ? 'strike' : 'drone', color);
           model.scale.setScalar(p.kind === 'wing' ? 6 : 3);
@@ -1900,7 +1900,7 @@ export class Renderer {
     this.repairBadges = layoutHealthBars(repairs, this.viewport, obstacles);
     this.healthBars = layoutHealthBars(bars, this.viewport, [...obstacles, ...this.repairBadges], healthBarBudget(this.viewport));
     for (const bar of this.healthBars) {
-      const { entity, x, y, width, numeric, ammo } = bar, top = y + (numeric ? 12 : 0), style = healthVisual(entity.owner, bar.ratio);
+      const { entity, x, y, width, numeric, ammo } = bar, top = y + (numeric ? 12 : 0), style = healthVisual(entity.owner, bar.ratio,0,this.game);
       if (bar.priority >= 5 && (Math.abs(x + width / 2 - bar.anchorX) > 12 || Math.abs(y + bar.height - bar.anchorY) > 12)) {
         ctx.strokeStyle = style.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + width / 2, y + bar.height); ctx.lineTo(bar.anchorX, bar.anchorY + 4); ctx.stroke();
       }
@@ -1985,7 +1985,7 @@ export class Renderer {
       const p = this.worldToScreen(beacon.x, beacon.y, this.elevation(beacon.x, beacon.y) + 48);
       if (p.x < 0 || p.y < 0 || p.x > this.viewport.width || p.y > this.viewport.height) continue;
       ctx.save(); ctx.textAlign = 'center'; ctx.font = '600 11px sans-serif'; ctx.strokeStyle = '#142326'; ctx.lineWidth = 4;
-      ctx.fillStyle = beacon.owner === null ? '#f0d393' : teamVisual(beacon.owner).color;
+      ctx.fillStyle = beacon.owner === null ? '#f0d393' : teamVisual(beacon.owner,0,this.game).color;
       ctx.strokeText(beacon.name, p.x, p.y); ctx.fillText(beacon.name, p.x, p.y); ctx.restore();
     }
     this.drawAttackFeedback();
@@ -2114,7 +2114,7 @@ export class Renderer {
         markerCells.add(cell);
         const mark = personnelRoleMark(entity.type);
         if (mark) {
-          drawPersonnelBadge(ctx, point.x, point.y, entity.type, teamVisual(entity.owner).color);
+          drawPersonnelBadge(ctx, point.x, point.y, entity.type, teamVisual(entity.owner,0,this.game).color);
         }
         continue;
       }
@@ -2122,7 +2122,7 @@ export class Renderer {
       ctx.save(); ctx.globalAlpha = .85; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(point.x - width, point.y - 2); ctx.lineTo(point.x, point.y); ctx.lineTo(point.x + width, point.y - 2);
       ctx.strokeStyle = '#102025'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.strokeStyle = teamVisual(entity.owner).color; ctx.lineWidth = 1.35; ctx.stroke(); ctx.restore();
+      ctx.strokeStyle = teamVisual(entity.owner,0,this.game).color; ctx.lineWidth = 1.35; ctx.stroke(); ctx.restore();
     }
   }
 
@@ -2192,12 +2192,12 @@ export class Renderer {
     }
     // 主视图已经保存玩家最后看到的归属；雷达共用这份记录，迷雾内的易主不提前着色。
     for (const site of this.sites) if (site.model.visible) {
-      ctx.fillStyle = teamVisual(site.owner).color;
+      ctx.fillStyle = teamVisual(site.owner,0,this.game).color;
       const size = site.entity.type ? 4 : 5;
       ctx.fillRect(site.entity.x * sx - 2, site.entity.y * sy - 2, size, size);
     }
     for (const entity of [...this.game.buildings, ...this.game.units]) if (entity.hp > 0 && this.game.canSeeEntity(0, entity)) {
-      ctx.fillStyle = teamVisual(entity.owner).color; const size = entity.kind === 'building' ? 5 : 3;
+      ctx.fillStyle = teamVisual(entity.owner,0,this.game).color; const size = entity.kind === 'building' ? 5 : 3;
       if (entity.owner === 0) ctx.fillRect(entity.x * sx - size / 2, entity.y * sy - size / 2, size, size);
       else { const x = entity.x * sx, y = entity.y * sy; ctx.beginPath(); ctx.moveTo(x, y - size); ctx.lineTo(x + size, y); ctx.lineTo(x, y + size); ctx.lineTo(x - size, y); ctx.closePath(); ctx.fill(); }
     }

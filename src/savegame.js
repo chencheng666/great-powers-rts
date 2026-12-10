@@ -1,3 +1,4 @@
+import { SKIRMISH_LAYOUTS, skirmishSeats } from './skirmish.js';
 import { CARGO_STAGES, runwayCargo } from './cargo-airfield.js';
 import { validDoctrine } from './command-doctrines.js';
 import { validCampaign } from './snow-campaign.js';
@@ -48,6 +49,11 @@ export function validateSave(save) {
   const count=save.version===2?6:2,owners=Array.from({length:count},(_,i)=>i);
   if(save.version===2&&(config?.playerCount!==6||MAPS[config?.mapId]?.maxPlayers!==6))invalid();
   if (!object(s) || !object(config) || !known(MAPS, config.mapId) || !known(AI_DIFFICULTIES, config.difficulty) || !['quick', 'annihilation', 'control'].includes(config.victoryMode) || !finite(save.savedAt) || !finite(s.time) || s.time < 0) invalid();
+  if (config.skirmishLayout !== undefined && (save.version!==2 || !Object.hasOwn(SKIRMISH_LAYOUTS,config.skirmishLayout) || s.campaign || s.challenge)) invalid();
+  if(config.scienceArsenal!==undefined && (typeof config.scienceArsenal!=='boolean' || config.scienceArsenal&&!config.sharedArsenal))invalid();
+  if(config.strategicEnabled!==undefined && (!config.skirmishLayout || typeof config.strategicEnabled!=='boolean')) invalid();
+  if (config.sharedArsenal !== undefined && (!config.skirmishLayout || typeof config.sharedArsenal!=='boolean')) invalid();
+  if (config.skirmishLayout && Array.isArray(s.players) && s.players.some((p,i)=>!skirmishSeats(config.mapId,config.skirmishLayout).includes(i)&&!p?.eliminated)) invalid();
   if (config.economyMode !== undefined && !['mining', 'convoy'].includes(config.economyMode)) invalid();
   if(config.nuclearEnabled!==undefined&&(typeof config.nuclearEnabled!=='boolean'||config.nuclearEnabled&&!supportsNuclearMap(config.mapId)))invalid();
   if(s.pendingNuclear!==undefined&&(typeof s.pendingNuclear!=='boolean'||s.pendingNuclear&&(!config.nuclearEnabled||!s.pendingAbility)))invalid();
@@ -60,7 +66,9 @@ export function validateSave(save) {
   if(config.battlefieldScale!==undefined&&![1,1.5].includes(config.battlefieldScale))invalid();
   if (SNAPSHOT_FIELDS.some(key => !Object.hasOwn(s, key))) invalid();
   if (!Array.isArray(s.players) || s.players.length !== count) invalid();
+  const validGear = (key,type) => key == null || (config.sharedArsenal===true && typeof key==='string' && key===type+'/'+key.split('/')[1] && known(FACTIONS,key.split('/')[1]));
   const checkProduction = (queue, definitions) => {
+    if(queue && !validGear(queue.equipmentId,queue.type))invalid();
     if(queue?.type==='amphibious'&&config.commandVersion!==1)invalid();
     if (queue !== null && (!object(queue) || !known(definitions, queue.type) || !finite(queue.progress) || queue.progress < 0 || !finite(queue.paid) || queue.paid < 0)) invalid();
   };
@@ -96,6 +104,9 @@ export function validateSave(save) {
     if (!Array.isArray(s[key]) || s[key].length > 5000) invalid();
     for (const entity of s[key]) {
       if (!object(entity) || !Number.isSafeInteger(entity.id) || entity.id < 1 || ids.has(entity.id) || entity.kind !== (key === 'units' ? 'unit' : 'building') || !known(definitions, entity.type) || !owners.includes(entity.owner) || !point(entity) || entity.x < 0 || entity.x > world.width || entity.y < 0 || entity.y > world.height || !finite(entity.hp) || !finite(entity.maxHp) || entity.maxHp <= 0 || !finite(entity.angle) || !finite(entity.fireTimer)) invalid();
+      if(!validGear(entity.equipmentId,entity.type)||entity.equipmentFaction!==entity.equipmentId?.split('/')[1])invalid();
+      if(entity.equipmentQueue!==undefined && (!Array.isArray(entity.equipmentQueue)||entity.equipmentQueue.length!==entity.queue?.length||entity.equipmentQueue.some((v,i)=>!validGear(v,entity.queue[i]))))invalid();
+      if(entity.reinforcement && !validGear(entity.reinforcement.equipmentId,entity.reinforcement.type))invalid();
       ids.add(entity.id);
       if (key === 'units') {
         if(!validFuelState(entity,config,s))invalid();
@@ -242,7 +253,7 @@ export function parseSave(text) {
 export function createSave(game, view = {}, savedAt = Date.now()) {
   if (!game?.running || game.winner !== null) throw new Error('只能保存尚未结束的战局');
   const difficulty = Object.entries(AI_DIFFICULTIES).find(([, value]) => value === game.difficulty)?.[0];
-  const save = { format: 'great-powers-rts', version: game.playerCount===6?2:SAVE_VERSION, savedAt, config: { ...(game.mapId==='caiStrait'?{caiQuayRevision:1}:{}),...(game.commandVersion?{commandVersion:1}:{}),...(game.fuelVersion?{fuelVersion:game.fuelVersion}:{}),...(game.frontlineVersion?{frontlineVersion:game.frontlineVersion}:{}),...(game.sandbox?{sandbox:{...game.sandbox}}:{}),...(game.challenge?{challengeId:game.challenge.id}:{}),...(game.playerCount===6?{playerCount:6}:{}),nuclearEnabled:!!game.nuclearEnabled,battlefieldScale:game.battlefieldScale||1,battleId:game.battleId, mapId: game.mapId, victoryMode: game.victoryMode, difficulty, economyMode: game.economyMode }, state: { ...(game.campaign?{campaign:game.campaign}:{}),...(game.commandStats?{commandStats:game.commandStats}:{}),...Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, game[key]])),...(game.challenge?{challenge:game.challenge}:{}),pendingNuclear:!!game.pendingNuclear, logistics: game.logistics,resourceSites:game.resourceSites||[], battleStats: game.battleStats }, view };
+  const save = { format: 'great-powers-rts', version: game.playerCount===6?2:SAVE_VERSION, savedAt, config: { ...(game.skirmishLayout?{skirmishLayout:game.skirmishLayout,strategicEnabled:game.strategicEnabled!==false,sharedArsenal:game.sharedArsenal,scienceArsenal:!!game.map.scienceArsenal}:{}), ...(game.mapId==='caiStrait'?{caiQuayRevision:1}:{}),...(game.commandVersion?{commandVersion:1}:{}),...(game.fuelVersion?{fuelVersion:game.fuelVersion}:{}),...(game.frontlineVersion?{frontlineVersion:game.frontlineVersion}:{}),...(game.sandbox?{sandbox:{...game.sandbox}}:{}),...(game.challenge?{challengeId:game.challenge.id}:{}),...(game.playerCount===6?{playerCount:6}:{}),nuclearEnabled:!!game.nuclearEnabled,battlefieldScale:game.battlefieldScale||1,battleId:game.battleId, mapId: game.mapId, victoryMode: game.victoryMode, difficulty, economyMode: game.economyMode }, state: { ...(game.campaign?{campaign:game.campaign}:{}),...(game.commandStats?{commandStats:game.commandStats}:{}),...Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, game[key]])),...(game.challenge?{challenge:game.challenge}:{}),pendingNuclear:!!game.pendingNuclear, logistics: game.logistics,resourceSites:game.resourceSites||[], battleStats: game.battleStats }, view };
   validateSave(save);
   return JSON.parse(JSON.stringify(save));
 }

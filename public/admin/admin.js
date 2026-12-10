@@ -60,6 +60,19 @@ function renderOverview() {
   $('#tracking-start').textContent = `北京时间 · ${day(r.startedAt)}启用`; $('#updated').textContent = `数据更新于 ${date(r.generatedAt)} · 北京时间`;
   const definitions = clear('#definition-list'), labels = { identity: '玩家身份', login: '昵称进入', duration: '有效游玩时长', distribution: '时长区间', history: '历史范围', source: '数据来源' }; for (const [key, value] of Object.entries(r.definitions)) definitions.append(node('dt', labels[key] || key), node('dd', value));
   bars('#source-bars',r.sources||[],'sessions',{names:{warreport:'战报分享入口',wechat:'公众号入口',github:'GitHub入口',xiaohongshu:'小红书入口',direct:'直接或未标记'}}); bars('#browser-bars', r.browsers); bars('#os-bars', r.systems); bars('#device-bars', r.devices); bars('#version-bars', r.versions, 'sessions', { showDuration: true }); bars('#package-bars', r.packages || [], 'sessions', { names: { game: '网页', candidate: '六方网页', zip: '离线 ZIP', desktop: '桌面安装包' }, showDuration: true }); bars('#release-type-bars', (r.releaseTypes || []).map(row => ({...row, label: row.label.replace(/^game · /, '网页 · ').replace(/^candidate · /, '六方网页 · ').replace(/^zip · /, '离线 ZIP · ').replace(/^desktop · /, '桌面安装包 · ')})), 'sessions', { showDuration: true }); bars('#mode-bars', r.modes, 'plays', { names: modeNames, showDuration: true }); bars('#map-bars', r.maps, 'plays', { names: mapNames, showDuration: true }); bars('#error-bars', r.errors, 'count', { names: errorNames });
+  const stages=clear('#map-stages');
+  function summaryTable(root, labels, rows) {
+    const table=node('table'), header=node('tr');
+    for(const label of labels)header.append(node('th',label));
+    table.append(header);
+    for(const values of rows){const row=node('tr');for(const value of values)row.append(node('td',String(value)));table.append(row);}
+    root.append(table);
+  }
+  summaryTable(stages,['地图','曝光会话','点击部署','可操作','读档','首次指令','首批补给','满五分钟','切后台','返回菜单','结算','启动失败'],
+    (r.stages||[]).map(row=>[mapNames[row.label]||row.label,row.shown,row.starts,row.ready,row.resumed,row.commands,row.supplies,row.five,row.background,row.exits,row.finished,row.failed]));
+  const layouts={duel:'1 个电脑',four:'3 个电脑',ffa6:'5 个电脑',teams:'3 对 3'};
+  summaryTable(clear('#skirmish-stats'),['地图','席位规则','军械库','可操作战局'],
+    (r.skirmishes||[]).map(row=>[mapNames[row.map]||row.map,layouts[row.layout],row.arsenal?'共享':'经典',row.starts]));
   const outcomeRoot=clear('#map-outcomes'),outcomeTable=node('table'),outcomeHead=node('tr');['战区','胜 / 负 / 平','胜率'].forEach(x=>outcomeHead.append(node('th',x)));outcomeTable.append(outcomeHead);for(const row of r.outcomes||[]){const total=row.wins+row.losses+row.draws;if(!total)continue;const tr=node('tr');[mapNames[row.label]||row.label,`${row.wins} / ${row.losses} / ${row.draws}`,`${(100*row.wins/total).toFixed(1)}%`].forEach(x=>tr.append(node('td',x)));outcomeTable.append(tr);}outcomeRoot.append(outcomeTable);
   $('#legacy-note').textContent = `${r.legacy.scope}。不与新采集档案直接相加；同一个人可能出现在两套记录中。`;
   const legacy = clear('#legacy-list'); if (!r.legacy.rows.length) legacy.append(node('p', '暂无历史联网档案', 'empty')); else { const table = node('table'), head = node('tr'); ['昵称', '胜', '负', '平'].forEach(text => head.append(node('th', text))); table.append(head); r.legacy.rows.forEach(player => { const row = node('tr'); [player.name, player.wins, player.losses, player.draws].forEach(value => row.append(node('td', String(value)))); table.append(row); }); legacy.append(table); }

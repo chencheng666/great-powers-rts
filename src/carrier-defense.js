@@ -19,7 +19,7 @@ export function updateCarrierDefense(game, carrier, dt) {
     }
   }
   if (weaponsHeld(carrier) || game.time < carrier.stunUntil || carrier.ewSuppressedUntil > game.time || game.time < carrier.defenseReadyAt || !carrier.defenseAmmo && !unlimitedAmmo(game,carrier)) return;
-  const incoming = game.projectiles.filter(p => p.hp > 0 && !p.finished && p.owner !== carrier.owner && ['missile','torpedo','wing','loitering'].includes(p.kind) && distance(carrier,p) <= r.range && game.isVisibleFor(carrier.owner,p.x,p.y)).sort((a,b) => distance(carrier,a)-distance(carrier,b)||a.id-b.id)[0];
+  const incoming = game.projectiles.filter(p => p.hp > 0 && !p.finished && !(game.isAlly?.(p.owner,carrier.owner) ?? (p.owner === carrier.owner)) && ['missile','torpedo','wing','loitering'].includes(p.kind) && distance(carrier,p) <= r.range && game.isVisibleFor(carrier.owner,p.x,p.y)).sort((a,b) => distance(carrier,a)-distance(carrier,b)||a.id-b.id)[0];
   const target = incoming || game.enemyUnits(carrier.owner).filter(u => UNITS[u.type].tags.includes('air') && !game.aircraftGrounded(u) && distance(carrier,u) <= r.range && game.canSeeEntity(carrier.owner,u)).sort((a,b)=>distance(carrier,a)-distance(carrier,b)||a.id-b.id)[0];
   if (!target) return;
   if (!unlimitedAmmo(game,carrier)) carrier.defenseAmmo--;

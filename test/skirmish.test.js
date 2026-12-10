@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from '../src/game.js';
+import { skirmishSeats, startProduction } from '../src/skirmish.js';
+import { unitMapSupports } from '../src/unit-roster.js';
+const make=(mapId,skirmishLayout,extra={})=>new Game('china','nato',{}, {mapId,skirmishLayout,...extra});
+
+test('独立遭遇战保留出生编号并跳过空席和空基地',()=>{
+  for(const map of ['snowtosea','sixfront'])for(const [layout,total] of [['duel',2],['four',4],['ffa6',6]]){
+    const game=make(map,layout), seats=skirmishSeats(map,layout);
+    assert.equal(seats.length,total);
+    assert.deepEqual(game.players.filter(p=>!p.eliminated).map(p=>p.side),seats);
+    assert.deepEqual(game.buildings.filter(b=>b.type==='hq').map(b=>b.owner),seats);
+    assert.deepEqual(game.enemySides(0),seats.slice(1));
+  }
+});
+test('组队目标和伤害过滤、跨阵营装备和开局设置能随存档往返',()=>{
+  const g=make('snowtosea','teams',{sharedArsenal:true,scienceArsenal:true,strategicEnabled:false});
+  assert.deepEqual(g.enemySides(0),[2,3,5]);
+  const ally=g.ownedUnits(1,'tank')[0], tank=g.ownedUnits(0,'tank')[0], hp=ally.hp;
+  assert.equal(g.canAttack(tank,ally),false);
+  g.damage(ally,40,0);assert.equal(ally.hp,hp);
+  assert.equal(g.queueUnit(0,'tank','russia'),true);
+  const queue=g.buildings.find(b=>b.equipmentQueue?.includes('tank/russia'));
+  assert.ok(queue);
+  assert.equal(unitMapSupports('railgun',g),true);
+  const imported=Game.fromSave(g.toSave());
+  assert.equal(imported.isAlly(0,4),true);assert.equal(imported.strategicEnabled,false);
+  assert.equal(imported.castAbility(0,0),false);assert.equal(imported.launchCyber(1),false);
+  assert.equal(startProduction(imported.buildings.find(b=>b.id===queue.id)).equipmentId,'tank/russia');
+  const model=imported.spawnUnit(0,'tank',tank.x,tank.y,false,'tank/russia');
+  assert.equal(Game.fromSave(imported.toSave()).getEntity(model.id).equipmentFaction,'russia');
+});
+test('经典单机仍使用自己的装备和原有地图规则',()=>{
+  const game=make('snowtosea',undefined,{sharedArsenal:true,scienceArsenal:true,strategicEnabled:false});
+  assert.equal(game.sharedArsenal,false);assert.equal(game.strategicEnabled,true);
+  assert.equal(game.queueUnit(0,'tank','russia'),false);
+  assert.equal(Boolean(unitMapSupports('railgun',game)),false);
+  assert.equal(Game.fromSave(game.toSave()).skirmishLayout,null);
+});

@@ -230,7 +230,7 @@ export const modernCombat = {
       const d = UNITS[defender.type];
       if (!['abm', 'laser', 'aa', 'frigate', 'destroyer', 'fighter', 'aegis', 'navalFighter'].includes(defender.type) || defender.ewSuppressedUntil > this.time || defender.overheated || d.ammo && defender.ammo <= 0 || defender.order?.type === 'rearm') continue;
       if(defender.type==='abm'&&(!this.hasPower(defender.owner)||!this.hasBuilding(defender.owner,'radar')))continue;
-      const target = list.filter(p => p.hp > 0 && !p.finished && !p.queued && (p.flightRole !== 'sub-launched' || p.age >= .85) && p.owner !== defender.owner && (defender.type==='abm'?['ballistic','nuclear'].includes(p.kind):!['ballistic','nuclear'].includes(p.kind)) && (p.kind!=='nuclear'||p.age>=DETERRENCE.flight*DETERRENCE.terminal) && !['rocket', 'torpedo', 'bomb'].includes(p.kind) && !(defender.type === 'laser' && p.kind === 'wing') && !(['fighter', 'aegis', 'navalFighter'].includes(defender.type) && p.kind !== 'wing') && distance(defender, p) <= d.range && (p.kind==='nuclear'||this.isVisibleFor(defender.owner, p.x, p.y))).sort((a, b) => distance(defender, a) - distance(defender, b))[0];
+      const target = list.filter(p => p.hp > 0 && !p.finished && !p.queued && (p.flightRole !== 'sub-launched' || p.age >= .85) && !this.isAlly(p.owner,defender.owner) && (defender.type==='abm'?['ballistic','nuclear'].includes(p.kind):!['ballistic','nuclear'].includes(p.kind)) && (p.kind!=='nuclear'||p.age>=DETERRENCE.flight*DETERRENCE.terminal) && !['rocket', 'torpedo', 'bomb'].includes(p.kind) && !(defender.type === 'laser' && p.kind === 'wing') && !(['fighter', 'aegis', 'navalFighter'].includes(defender.type) && p.kind !== 'wing') && distance(defender, p) <= d.range && (p.kind==='nuclear'||this.isVisibleFor(defender.owner, p.x, p.y))).sort((a, b) => distance(defender, a) - distance(defender, b))[0];
       if (!target) continue;
       target.hp -= d.damage * (['laser','abm'].includes(defender.type) ? 1 : 1.8);
       defender.fireTimer = d.cooldown;
@@ -282,7 +282,7 @@ export const modernCombat = {
         };
         if (['ballistic', 'rocket', 'bomb'].includes(p.kind)) {
           for (const entity of [...this.units, ...this.buildings]) {
-            if (entity.owner === p.owner || !alive(entity) || entity.kind === 'unit' && (UNITS[entity.type].tags.includes('submerged') || UNITS[entity.type].tags.includes('air') && !this.aircraftGrounded(entity))) continue;
+            if (this.isAlly(entity.owner,p.owner) || !alive(entity) || entity.kind === 'unit' && (UNITS[entity.type].tags.includes('submerged') || UNITS[entity.type].tags.includes('air') && !this.aircraftGrounded(entity))) continue;
             const gap = distance(entity, { x: p.toX, y: p.toY });
             if (gap <= (p.kind === 'ballistic' ? 105 : p.kind === 'bomb' ? UNITS.bomber.splash : 65)) {
               const record = { target: entity, amount: p.amount * (1 - gap / (p.kind==='ballistic'?175:100)), side: p.owner, stun: 0 };
@@ -714,7 +714,7 @@ export const modernCombat = {
       if(frontlineEnabled(this)&&t.type==='airlift'){
         const base=this.getEntity(t.assignment?.homeId),parking=base?airfieldParking(base,t.assignment.slot):home;
         home=this.transportLandingPoint(t,parking)||home;
-        const island=this.beacons.find(b=>b.owner!==side&&this.hasExploredFor(side,b.x,b.y)&&!snowLandConnected(this.map,home,b));
+        const island=this.beacons.find(b=>!this.isAlly(b.owner,side)&&this.hasExploredFor(side,b.x,b.y)&&!snowLandConnected(this.map,home,b));
         const target=island||this.players[side].frontlineObjective||shore;
         shore=this.transportLandingPoint(t,target);
         if(!shore)continue;

@@ -1,3 +1,4 @@
+import { SKIRMISH_LAYOUTS, skirmishSeats, alliedSeats, queueEquipment, startProduction } from './skirmish.js';
 import { harborPoint } from './cai-harbor-layout.js';
 import { commandDoctrines, doctrineFactor } from './command-doctrines.js';
 import { jointOperations, isLandingShip } from './joint-operations.js';
@@ -9,7 +10,7 @@ import { frontlineOperations } from './frontline-operations.js';
 import { frontlineAI } from './frontline-ai.js';
 import { CombatSpatialIndex } from './simulation-index.js';
 import { snowBridge, snowLandConnected } from './snow-to-sea.js';
-import { unitAllowedInRoster, rosterSpawnType, migrateRetiredRoster } from './unit-roster.js';
+import { unitMapSupports, unitAllowedInRoster, rosterSpawnType, migrateRetiredRoster } from './unit-roster.js';
 import { submarineCruise } from './submarine-cruise.js';
 import { canCrush, crushAlongMove } from './vehicle-crush.js';
 import { updateCarrierDefense } from './carrier-defense.js';
@@ -88,6 +89,11 @@ export class Game {
     this.fuelVersion = this.frontlineVersion===1 && options.fuelVersion!==0 ? 1 : 0;
     this.commandVersion=this.fuelVersion===1&&options.commandVersion!==0?1:0;
     this.playerCount = this.map.maxPlayers===6 ? 6 : 2;
+    const custom = this.playerCount === 6 && !this.multiplayer && !options.campaignId && !options.challengeId;
+    this.skirmishLayout = custom && Object.hasOwn(SKIRMISH_LAYOUTS, options.skirmishLayout) ? options.skirmishLayout : null;
+    this.strategicEnabled = !this.skirmishLayout || options.strategicEnabled !== false;
+    this.sharedArsenal = !!(this.skirmishLayout && options.sharedArsenal);
+    if(this.sharedArsenal) this.map={...this.map,sharedArsenal:true,scienceArsenal:options.scienceArsenal===true};
     this.nuclearEnabled=supportsNuclearMap(this.mapId)&&options.nuclearEnabled===true;
     this.pendingNuclear=false;
     const configs=options.players;
@@ -121,6 +127,11 @@ export class Game {
     this.pendingAbility = false;
     this.noticeQueue = [];
     this.players = this.playerConfigs.map((p,i)=>({...this.makePlayer(i,p.faction),controlType:p.controlType,eliminated:false}));
+    if (this.skirmishLayout) {
+      const seats = skirmishSeats(this.mapId, this.skirmishLayout);
+      for (const p of this.players) p.eliminated = !seats.includes(p.side);
+      this.players[seats.find(side => !this.isAlly(0,side))].faction = enemyFaction;
+    }
     this.fogs = this.players.map(() => {
       const cols = this.world.width / this.world.fog, rows = this.world.height / this.world.fog;
       return { cols, rows, visible: Array(cols * rows).fill(false), explored: Array(cols * rows).fill(false) };
@@ -163,6 +174,9 @@ export class Game {
     game.frontlineVersion=copy.config.frontlineVersion||0;
     game.fuelVersion=copy.config.fuelVersion||0;game.commandVersion=copy.config.commandVersion||0;game.campaign=copy.state.campaign||null;game.commandStats=copy.state.commandStats||null;
     game.playerCount=copy.state.players.length;game.playerConfigs=copy.state.players.map(p=>({faction:p.faction,controlType:p.controlType|| (p.side===0?"human":"ai")}));game.multiplayer=false;
+    game.strategicEnabled=copy.config.strategicEnabled!==false;
+    game.skirmishLayout=copy.config.skirmishLayout || null; game.sharedArsenal=copy.config.sharedArsenal===true;
+    if(game.sharedArsenal) game.map={...game.map,sharedArsenal:true,scienceArsenal:copy.config.scienceArsenal===true};
     game.homeY = game.world.height / 2; game.victoryMode = copy.config.victoryMode;
     game.nuclearEnabled=copy.config.nuclearEnabled===true;game.pendingNuclear=copy.state.pendingNuclear===true;
     game.difficulty = AI_DIFFICULTIES[copy.config.difficulty];
@@ -220,15 +234,17 @@ export class Game {
   hasRadarIntel(side) { return this.challenge?.id==='islandwatch' || this.beacons.some(site => site.owner === side) || (this.hasBuilding(side, 'radar') && this.hasPower(side)); }
 
   sides(){return this.players.map(p=>p.side);}
-  enemySides(side){return this.sides().filter(s=>s!==side&&!this.players[s].eliminated);}
-  enemyUnits(side,type){return this.units.filter(u=>u.owner!==side&&u.hp>0&&!u.embarkedIn&&(!type||u.type===type));}
-  enemyBuildings(side,type){return this.buildings.filter(b=>b.owner!==side&&b.hp>0&&(!type||b.type===type));}
+  isAlly(side,other){return alliedSeats(this.mapId,this.skirmishLayout,side,other);}
+  enemySides(side){return this.sides().filter(s=>!this.isAlly(s,side)&&!this.players[s].eliminated);}
+  enemyUnits(side,type){return this.units.filter(u=>!this.isAlly(u.owner,side)&&u.hp>0&&!u.embarkedIn&&(!type||u.type===type));}
+  enemyBuildings(side,type){return this.buildings.filter(b=>!this.isAlly(b.owner,side)&&b.hp>0&&(!type||b.type===type));}
   isAI(side){return this.players[side]?.controlType==='ai'||this.players[side]?.controlType===undefined&&!this.multiplayer&&side===1;}
-  enemyObjective(side){const target=this.nearestEnemySide(side);return this.enemyBuildings(side,'hq').find(b=>b.owner===target&&this.canSeeEntity(side,b))||this.map.spawns?.[target]||{x:side?300:this.world.width-300,y:this.homeY};}
+  enemyObjective(side){const target=this.nearestEnemySide(side);const point=this.enemyBuildings(side,'hq').find(b=>b.owner===target&&this.canSeeEntity(side,b))||this.map.spawns?.[target]||{x:side?300:this.world.width-300,y:this.homeY};return {x:point.x,y:point.y};}
   nearestEnemySide(side){const home=this.ownedBuildings(side,'hq')[0]||this.map.spawns?.[side]||{x:this.world.width/2,y:this.homeY};return this.enemySides(side).sort((a,b)=>distance(home,this.map.spawns?.[a]||this.ownedBuildings(a,'hq')[0]||home)-distance(home,this.map.spawns?.[b]||this.ownedBuildings(b,'hq')[0]||home))[0];}
   initBases() {
     if (this.map.missionOnly) return;
     for (const side of this.sides()) {
+      if (this.players[side].eliminated) continue;
       const mirror = (x,y) => this.map.spawns ? (()=>{const p=sixPoint(side,x-205,y-720,this.map);return[p.x,p.y];})() : side === 0 ? [x, y + this.homeY - 720] : [this.world.width - x, this.world.height - y - this.homeY + 720];
       for (const [type, x, y] of [
         ['hq', 205, 720], ['refinery', 335, 825],
@@ -268,7 +284,7 @@ export class Game {
       for (const [type,x,dy] of [['tank',680,-80],['aa',660,30],['supply',560,160],['engineer',500,-150],['rocket',530,230]]) this.spawnUnit(0,type,x,this.homeY+dy);
     }
     this.recalculatePower();
-    this.events.notice?.(this.map.snowToSea ? '六方基地已部署。沿河谷扩张，守住桥头与港口。' : this.economyMode === 'mining' ? '月表基地已部署，采矿车开始就地取材。' : '战场已部署，外部后勤运输航线已建立。');
+    this.events.notice?.(this.skirmishLayout ? SKIRMISH_LAYOUTS[this.skirmishLayout]+'已部署。' : this.map.snowToSea ? '六方基地已部署。沿河谷扩张，守住桥头与港口。' : this.economyMode === 'mining' ? '月表基地已部署，采矿车开始就地取材。' : '战场已部署，外部后勤运输航线已建立。');
   }
 
   addBuilding(owner, type, x, y) {
@@ -280,15 +296,15 @@ export class Game {
     return building;
   }
 
-  spawnUnit(owner, type, x, y, temporary = false) {
-    return this.addUnit(owner,rosterSpawnType(type,this.map),x,y,temporary);
+  spawnUnit(owner, type, x, y, temporary = false, equipmentId = null) {
+    return this.addUnit(owner,rosterSpawnType(type,this.map),x,y,temporary,equipmentId);
   }
 
-  addUnit(owner, type, x, y, temporary = false) {
+  addUnit(owner, type, x, y, temporary = false, equipmentId = null) {
     const d = UNITS[type];
     const p = this.players[owner];
-    const hp = unitHealthFor(p.faction, type);
-    const unit = { id: nextId++, kind: 'unit', owner, type, x, y, hp, maxHp: hp, angle: owner ? Math.PI : 0, turretAngle: owner ? Math.PI : 0, order: null, targetId: null, path: [], pathTimer: 0, fireTimer: random(0, 0.4), movePulse: 0, cargo: 0, cargoValue: 0, harvestState: 'find', ammo: d.ammo ?? null, rearmProgress: 0, resumeOrder: null, stunUntil: 0, temporaryUntil: temporary ? this.time + 27 : 0, selected: false };
+    const hp = unitHealthFor(equipmentId?.split('/')[1] || p.faction, type);
+    const unit = { id: nextId++, kind: 'unit', owner, type, ...(equipmentId?{equipmentId,equipmentFaction:equipmentId.split('/')[1]}:{}), x, y, hp, maxHp: hp, angle: owner ? Math.PI : 0, turretAngle: owner ? Math.PI : 0, order: null, targetId: null, path: [], pathTimer: 0, fireTimer: random(0, 0.4), movePulse: 0, cargo: 0, cargoValue: 0, harvestState: 'find', ammo: d.ammo ?? null, rearmProgress: 0, resumeOrder: null, stunUntil: 0, temporaryUntil: temporary ? this.time + 27 : 0, selected: false };
     unit.passengers = []; unit.embarkedIn = null; unit.stock = d.stock ?? null;
     unit.wing = d.wing ?? null; unit.heat = 0; unit.deployProgress = 0;
     if (type === 'supply') unit.autoSupply = true;
@@ -360,7 +376,7 @@ export class Game {
     if (!building.active && !building.queue.length) return false;
     const refund = building.active?.paid || 0;
     if (building.active) building.active = null;
-    else building.queue.shift();
+    else {building.queue.shift();building.equipmentQueue?.shift();}
     this.players[side].credits += refund;
     if (side === 0) this.events.notice?.(`生产已取消，返还 ${Math.floor(refund)} 资金`);
     return true;
@@ -453,24 +469,29 @@ export class Game {
 
   unitCapacityUsed(side){return this.ownedUnits(side).filter(u=>!frontlineEnabled(this)||!FREIGHT_TYPES.includes(u.type)||u.reinforcement&&u.reinforcement.phase==='inbound').length+this.ownedBuildings(side).reduce((n,b)=>n+b.queue.length+Number(!!b.active),0);}
 
-  queueUnit(side, type) {
+  queueUnit(side, type, origin = this.players[side]?.faction) {
+    if (this.sharedArsenal && this.isAI(side)) {
+      const factions=Object.keys(FACTIONS), player=this.players[side];
+      origin=UNITS[type]?.faction || factions[(side+(player.aiUnitCount||0)+(player.aiAirUnitCount||0))%factions.length];
+    }
+    if (!Object.hasOwn(FACTIONS,origin) || (!this.sharedArsenal && origin!==this.players[side]?.faction)) return false;
     if (this.challenge) return false;
     if(this.isControlLocked(side)||this.players[side]?.eliminated)return false;
     if(this.playerCount===6&&this.unitCapacityUsed(side)>=40)return false;
     const d = UNITS[type];
-    if (!d || !fuelUnitAvailable(this,type) || !unitAllowedInRoster(type,this.map) || FREIGHT_TYPES.includes(type) || type === 'harvester' && this.economyMode !== 'mining' || (d.naval && !this.map.water) || !supportsMap(d.map, this.mapId) || (d.faction && this.players[side].faction !== d.faction) || (d.requires && !this.hasBuilding(side, d.requires))) return false;
+    if (!d || !fuelUnitAvailable(this,type) || !unitAllowedInRoster(type,this.map) || FREIGHT_TYPES.includes(type) || type === 'harvester' && this.economyMode !== 'mining' || (d.naval && !this.map.water) || !unitMapSupports(type,this) || (d.faction && origin !== d.faction) || (d.requires && !this.hasBuilding(side, d.requires))) return false;
     if (!d.producer || d.limit && this.ownedUnits(side,type).length + this.ownedBuildings(side).reduce((n,b)=>n+b.queue.filter(t=>t===type).length+Number(b.active?.type===type),0)>=d.limit) return false;
-    if(frontlineEnabled(this))return this.queueReinforcement(side,type);
+    if(frontlineEnabled(this))return this.queueReinforcement(side,type,origin);
     const producer = this.ownedBuildings(side, d.producer).sort((a, b) => a.queue.length - b.queue.length)[0];
     if (!producer || producer.queue.length >= 5) return false;
-    producer.queue.push(type);
-    if (side === 0) this.events.notice?.(`${equipmentProfile(this.players[side].faction, type, this.map.future).name}已加入队列`);
+    queueEquipment(this,producer,type,origin);
+    if (side === 0) this.events.notice?.(`${equipmentProfile(origin, type, this.map.future).name}已加入队列`);
     if (side === 0) this.events.voice?.('queued');
     return true;
   }
 
   unitCost(side, type) {
-    return unitCostFor(this.players[side].faction, type);
+    return this.sharedArsenal ? UNITS[type].cost : unitCostFor(this.players[side].faction, type);
   }
 
   selectAt(x, y, additive = false) {
@@ -529,13 +550,14 @@ export class Game {
       for (const id of this.selected) this.setRallyPoint(side, id, x, y);
       return;
     }
-    const enemy = [...this.units, ...this.buildings].filter(e => e.owner !== side && e.hp > 0 && this.canSeeEntity(side, e) && distance(e, { x, y }) < (e.kind === 'building' ? e.size * 0.55 : 25)).at(-1);
+    const enemy = [...this.units, ...this.buildings].filter(e => !this.isAlly(e.owner,side) && e.hp > 0 && this.canSeeEntity(side, e) && distance(e, { x, y }) < (e.kind === 'building' ? e.size * 0.55 : 25)).at(-1);
     const site = theaterCaptureTarget(this,{x,y},side) || [...this.oil, ...this.beacons, ...(this.resourceSites||[]).filter(s=>s.type==='depot')].find(item => distance(item, { x, y }) < 40 && item.owner !== side && this.hasExploredFor(side, item.x, item.y));
     const cache=(this.resourceSites||[]).find(s=>s.type!=='depot'&&s.amount>0&&distance(s,{x,y})<45&&this.hasExploredFor(side,s.x,s.y));
     const bomb=this.ownedBuildings(side).find(b=>b.sabotage&&distance(b,{x,y})<b.size*.55);
     const transport = !attackMove && this.activeUnits(side).find(v => UNITS[v.type].capacity && !this.selected.includes(v.id) && distance(v, { x, y }) < (v.type === 'carrier' ? 95 : isLandingShip(v.type) ? 90 : 45));
     const airbase = !attackMove && !patrol && this.ownedBuildings(side, 'airfield').find(b => distance(b, { x, y }) <= b.size * .65);
     const port = !attackMove && !patrol && this.ownedBuildings(side, 'dock').find(b => distance(b, { x, y }) <= b.size * .65);
+    if(side===0)this.commandIssued=true;
     const offsets = formationOffsets(selectedUnits, { x, y });
     selectedUnits.forEach(u => {
       delete u.jointMission;u.orderQueue = [];
@@ -582,6 +604,7 @@ export class Game {
   }
 
   castAbility(x, y, side = 0) {
+    if(this.strategicEnabled===false)return false;
     if(this.isControlLocked(side))return false;
     const p = this.players[side];
     if(this.playerCount===6&&p.faction==='asia'&&this.unitCapacityUsed(side)>35)return false;
@@ -730,7 +753,7 @@ export class Game {
     }
     if(frontlineEnabled(this)){this.updateReinforcementQueue(b,dt);return;}
     if (!PRODUCERS.includes(b.type)) return;
-    if (!b.active && b.queue.length) b.active = { type: b.queue.shift(), progress: 0, paid: 0 };
+    if (!b.active && b.queue.length) b.active = startProduction(b);
     if (!b.active) return;
     if (this.map.future && b.type === 'barracks' && !this.hasPower(b.owner)) return;
     const d = UNITS[b.active.type];
@@ -744,7 +767,7 @@ export class Game {
       if(this.time<(b.spawnRetryAt||0))return;
       const spawn = d.tags.includes('ship') ? this.findNavalSpawn(b, b.active.type) : this.findSpawn(exit.x, exit.y, b.active.type);
       if(!spawn){b.spawnRetryAt=this.time+.3;return;}
-      const unit = this.spawnUnit(b.owner, b.active.type, spawn.x, spawn.y);
+      const unit = this.spawnUnit(b.owner, b.active.type, spawn.x, spawn.y,false,b.active.equipmentId);
       battleMetric(this, b.owner, 'unitsProduced', 1);
       const goal = d.tags.includes('ship') ? this.navalGoal(spawn.x + exit.side * exit.distance, spawn.y, unitRadius(unit)) : this.findSpawn(spawn.x + (exit.forwardX??exit.side)*exit.distance,spawn.y+(exit.forwardY||0)*exit.distance,unit.type)||spawn;
       unit.deployment = { buildingId: b.id, start: this.time, until: this.time + 2.6, fromX: spawn.x, fromY: spawn.y, ...goal };
@@ -752,7 +775,7 @@ export class Game {
       b.exitUntil = this.time + 2.6;
       const yCenter = this.homeY;
       if (this.isAI(b.owner) && unit.type === 'engineer') {
-        const site = [...this.oil, ...this.beacons].filter(item => item.owner !== b.owner && this.hasExploredFor(b.owner, item.x, item.y)).sort((a, b) => distance(a, unit) - distance(b, unit))[0];
+        const site = [...this.oil, ...this.beacons].filter(item => !this.isAlly(item.owner,b.owner) && this.hasExploredFor(b.owner, item.x, item.y)).sort((a, b) => distance(a, unit) - distance(b, unit))[0];
         if (site) unit.order = { type: 'capture', targetId: site.id, x: site.x, y: site.y };
       } else if (this.isAI(b.owner) && unit.type === 'scout') {
         if(this.map.snowToSea){const bridge=this.map.bridges[b.owner%this.map.bridges.length];unit.order={type:'move',x:(bridge.x1+bridge.x2)/2,y:(bridge.y1+bridge.y2)/2};}
@@ -891,7 +914,7 @@ export class Game {
         const site = this.getEntity(u.order.targetId);
         if (updateTheaterEngineer(this,u,site,dt)) return;
         if (updateIslandCapture(this,u,site,dt)) return;
-        if (site?.owner === u.owner) u.order = null;
+        if (this.isAlly(site?.owner,u.owner)) u.order = null;
         else if (site && distance(u, site) < 38) {
           site.owner = u.owner; u.hp = 0;
           recordBattleEvent(this,{kind:'captured',owner:u.owner,type:site.kind==='resource'?'depot':site.id.startsWith('oil')?'oil':'beacon'});
@@ -1026,7 +1049,7 @@ export class Game {
   }
 
   canAttack(source, target) {
-    if (target.embarkedIn) return false;
+    if (target.embarkedIn || this.skirmishLayout==='teams' && this.isAlly(source.owner,target.owner)) return false;
     if (target.kind === 'unit' && UNITS[target.type].tags.includes('submerged') && (source.kind !== 'unit' || !UNITS[source.type].tags.includes('anti-sub') && source.type !== 'submarine')) return false;
     if (source.kind === 'building') return target.kind === 'building' || this.aircraftGrounded(target) || !UNITS[target.type].tags.some(t=>['jet','rotorcraft'].includes(t));
     const type = source.type;
@@ -1053,7 +1076,7 @@ export class Game {
       return distance(closestWater, target) <= reach;
     }
     if (!tags.includes('jet')) return true;
-    return type === 'elite' && this.players[source.owner].faction === 'china';
+    return type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'china';
   }
 
   isGroundBlocked(x, y, radius = 0) {
@@ -1106,8 +1129,8 @@ export class Game {
 
   unitRange(u, target) {
     let range = UNITS[u.type].range;
-    if (u.type === 'elite' && this.players[u.owner].faction === 'middleeast') range *= 1.15;
-    if (u.type === 'elite' && this.players[u.owner].faction === 'russia' && target.kind === 'building') range *= 1.28;
+    if (u.type === 'elite' && (u.equipmentFaction || this.players[u.owner].faction) === 'middleeast') range *= 1.15;
+    if (u.type === 'elite' && (u.equipmentFaction || this.players[u.owner].faction) === 'russia' && target.kind === 'building') range *= 1.28;
     return range;
   }
 
@@ -1138,7 +1161,7 @@ export class Game {
     if (u.type === 'tank' && (targetTags.includes('infantry') || targetTags.includes('anti-air'))) amount *= 1.45;
     if (u.type === 'rifle' && targetTags.includes('armor')) amount *= 0.52;
     if (u.type === 'elite') {
-      const faction = this.players[u.owner].faction;
+      const faction = u.equipmentFaction || this.players[u.owner].faction;
       if (faction === 'china' && targetTags.includes('air')) amount *= 2.2;
       if (faction === 'russia' && target.kind === 'building') amount *= 2.2;
       if (faction === 'nato' && targetTags.includes('infantry')) amount *= 1.6;
@@ -1146,9 +1169,9 @@ export class Game {
       if (faction === 'asia' && targetTags.includes('armor')) amount *= 1.7;
       if (faction === 'middleeast' && (targetTags.includes('drone') || targetTags.includes('vehicle'))) amount *= 1.2;
     }
-    if (this.players[u.owner].faction === 'russia' && target.kind === 'building') amount *= 1.15;
-    if (this.players[u.owner].faction === 'russia' && u.type === 'aa' && targetTags.includes('air')) amount *= 0.88;
-    if (this.players[u.owner].faction === 'middleeast' && u.type === 'tank') amount *= 0.9;
+    if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && target.kind === 'building') amount *= 1.15;
+    if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && u.type === 'aa' && targetTags.includes('air')) amount *= 0.88;
+    if ((u.equipmentFaction || this.players[u.owner].faction) === 'middleeast' && u.type === 'tank') amount *= 0.9;
     return amount * tacticalDamage(this.map, u, target)*doctrineFactor(this,u,'damage');
   }
 
@@ -1180,11 +1203,11 @@ export class Game {
     this.effects.push({ type: 'shot', sourceId: source.id, x: source.x, y: source.y, toX: target.x, toY: target.y, sourceType: source.type, targetType: target.type, age: 0, duration: style === 'railgun' ? .32 : .18, owner: source.owner, style });
     this.effects.push({ type: 'hit', x: target.x, y: target.y, targetType: target.type, age: 0, duration: 0.42, owner: source.owner, style });
     const tags = target.kind === 'unit' ? UNITS[target.type].tags : [];
-    const stun = source.type === 'elite' && this.players[source.owner].faction === 'middleeast' && (tags.includes('drone') || tags.includes('vehicle')) ? 1.5 : 0;
+    const stun = source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'middleeast' && (tags.includes('drone') || tags.includes('vehicle')) ? 1.5 : 0;
     const hit = { target, amount, side: source.owner, stun };
     if (this.collectingHits) this.pendingHits.push(hit);
     else this.applyHit(hit);
-    if (source.type === 'elite' && this.players[source.owner].faction === 'nato' && tags.includes('drone')) {
+    if (source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'nato' && tags.includes('drone')) {
       for (const nearby of this.enemyUnits(source.owner,'drone')) {
         if (nearby.id === target.id || distance(nearby, target) > 72) continue;
         const splash = { target: nearby, amount: amount * .36, side: source.owner, stun: 0 };
@@ -1204,6 +1227,7 @@ export class Game {
   }
 
   damage(target, amount, attackerSide, soundStyle = null) {
+    if (this.skirmishLayout === 'teams' && this.isAlly(target.owner,attackerSide)) return;
     if (target.hp <= 0 || !Number.isFinite(amount) || amount <= 0) return;
     if (this.players[target.owner].shieldUntil > this.time) amount *= 0.48;
     if (target.kind === 'building' && this.players[target.owner].faction === 'china' && target.type === 'turret') amount *= 0.85;
@@ -1244,7 +1268,7 @@ export class Game {
   closestEnemy(source, range, owner, stationary = false) {
     let nearest = null, best = stationary ? Infinity : range;
     for (const target of this.combatIndex?this.combatIndex.query(source,Math.max(range,UNITS[source.type]?.range||0)+180):[...this.units,...this.buildings]) {
-      if (target.owner === owner || target.hp <= 0 || target.embarkedIn) continue;
+      if (this.isAlly(target.owner,owner) || target.hp <= 0 || target.embarkedIn) continue;
       // 待接管的任务设施不触发我方自动开火，仍允许玩家主动破坏并承担修复代价。
       if(owner===0&&target.kind==='building'&&theaterFacility(this,target.id))continue;
       const gap = distance(source, target), d = gap - (target.kind === 'building' ? target.size * 0.3 : 0);
@@ -1534,6 +1558,7 @@ export class Game {
     for (const side of this.sides()) {
       const { cols, rows, visible, explored } = this.fogs[side];
       visible.fill(false);
+      if(this.players[side].eliminated)continue;
       if ((this.players[side].satelliteUntil || 0) > this.time) {
         visible.fill(true); explored.fill(true);
         const shields=this.satelliteShields(side);
@@ -1553,6 +1578,16 @@ export class Game {
           const cell = { x: (x + 0.5) * this.world.fog, y: (y + 0.5) * this.world.fog };
           if (distance(s, cell) >= s.sight || !s.overTerrain && this.map.barriers.some(rect => crossesRect(s, cell, rect))) continue;
           visible[y * cols + x] = true; explored[y * cols + x] = true;
+        }
+      }
+    }
+    if (this.skirmishLayout==='teams') {
+      for (const home of [0,3]) {
+        const fogs=this.fogs.filter((_,side)=>this.isAlly(side,home));
+        for(let i=0;i<fogs[0].visible.length;i++){
+          const visible=fogs[0].visible[i]||fogs[1].visible[i]||fogs[2].visible[i];
+          const explored=visible||fogs[0].explored[i]||fogs[1].explored[i]||fogs[2].explored[i];
+          for (const fog of fogs){fog.visible[i]=visible;fog.explored[i]=explored;}
         }
       }
     }
@@ -1584,7 +1619,7 @@ export class Game {
 
   canSeeEntity(side, target) {
     if (target.embarkedIn) return false;
-    if (target.owner === side) return true;
+    if (this.isAlly(target.owner,side)) return true;
     // 驻留间谍只保持目标设施的情报，不提供周围部队或生产队列的透视。
     if (target.kind === 'building' && target.hp > 0 && target.sabotage?.owner === side) return true;
     if (!this.isVisibleFor(side, target.x, target.y)) return false;
@@ -1623,6 +1658,7 @@ export class Game {
       // 用正常取消规则回收已付费用，防止海陆空队列同时耗尽科研预算。
       for (const facility of this.ownedBuildings(side).filter(b => PRODUCERS.includes(b.type))) {
         if (prioritizingFirstStrike && facility.type === 'airfield') continue;
+        if(facility.equipmentQueue) facility.equipmentQueue=facility.equipmentQueue.filter((_,i)=>facility.queue[i]==='harvester');
         facility.queue = facility.queue.filter(type => type === 'harvester');
         if (facility.active && facility.active.type !== 'harvester') this.cancelUnitProduction(side, facility.id);
       }
@@ -1632,7 +1668,7 @@ export class Game {
     if (this.economyMode === 'mining' && harvesters + pendingHarvesters < 2 && p.credits > 450) this.queueAIUnit('harvester',side);
     this.updateIntelligenceAI(side);
     if(!fundingTech)this.updateCruiseAI(side);
-    const knownSites = [...this.oil, ...this.beacons, ...(this.resourceSites||[]).filter(s=>s.type==='depot')].filter(site => site.owner !== side && this.hasExploredFor(side, site.x, site.y));
+    const knownSites = [...this.oil, ...this.beacons, ...(this.resourceSites||[]).filter(s=>s.type==='depot')].filter(site => !this.isAlly(site.owner,side) && this.hasExploredFor(side, site.x, site.y));
     if (!fundingTech && knownSites.length && this.time >= p.aiEngineerRetryAt && !this.ownedUnits(side, 'engineer').length && p.credits > 380) {
       if (this.queueAIUnit('engineer',side)) p.aiEngineerRetryAt = this.time + 54;
     }
@@ -1757,7 +1793,7 @@ export class Game {
     const combat = this.activeUnits(side).filter(u => (UNITS[u.type].damage > 0 || u.type === 'apc') && !UNITS[u.type].tags.includes('ship') && !UNITS[u.type].tags.includes('jet'));
     if (combat.length < 3) return;
     const wave = combat.filter(u => !['attackMove', 'rearm', 'board'].includes(u.order?.type)).slice(0, this.difficulty.waveSize);
-    const objective = this.victoryMode === 'control' ? this.beacons.filter(site => site.owner !== side && this.hasExploredFor(side, site.x, site.y) && (!this.map.combinedArms || (this.map.snowToSea?snowLandConnected(this.map,site,wave[0]||combat[0]):islandIndex(this.map,site)===islandIndex(this.map,wave[0]||combat[0])))).sort((a, b) => distance(a, wave[0] || combat[0]) - distance(b, wave[0] || combat[0]))[0] : null;
+    const objective = this.victoryMode === 'control' ? this.beacons.filter(site => !this.isAlly(site.owner,side) && this.hasExploredFor(side, site.x, site.y) && (!this.map.combinedArms || (this.map.snowToSea?snowLandConnected(this.map,site,wave[0]||combat[0]):islandIndex(this.map,site)===islandIndex(this.map,wave[0]||combat[0])))).sort((a, b) => distance(a, wave[0] || combat[0]) - distance(b, wave[0] || combat[0]))[0] : null;
     const enemy = this.enemyObjective(side);
     const target = objective || (this.map.spawns && this.map.landingApproaches && islandIndex(this.map, enemy) !== islandIndex(this.map, combat[0]) ? this.map.scouts[side] : enemy);
     for (const u of wave) { u.order = { type: 'attackMove', x: target.x + random(-70, 70), y: target.y + random(-90, 90) }; u.path = []; }
@@ -1780,7 +1816,15 @@ export class Game {
     }
     if(this.playerCount===6){
       for(const p of this.players)if(!p.eliminated){const lost=this.victoryMode==='annihilation'?this.ownedBuildings(p.side).length===0&&this.ownedUnits(p.side).filter(u=>!FREIGHT_TYPES.includes(u.type)).length===0:!this.ownedBuildings(p.side).some(b=>CORE_BUILDINGS.includes(b.type));if(lost){p.eliminated=true;p.buildQueue=null;p.readyBuilding=null;this.units=this.units.filter(u=>u.owner!==p.side);this.buildings=this.buildings.filter(b=>b.owner!==p.side);for(const site of [...this.oil,...this.beacons,...this.resourceSites])if(site.owner===p.side)site.owner=null;}}
-      const alive=this.players.filter(p=>!p.eliminated);if(alive.length<=1)this.endGame(alive[0]?.side??'draw');
+      const alive=this.players.filter(p=>!p.eliminated);
+      if(this.skirmishLayout==='teams'){
+        const allies=alive.filter(p=>this.isAlly(0,p.side)), opponents=alive.filter(p=>!this.isAlly(0,p.side));
+        const reached=team=>this.victoryMode==='control' && team.reduce((sum,p)=>sum+p.controlScore,0)>=this.controlGoal;
+        const won=!opponents.length||reached(allies), lost=!allies.length||reached(opponents);
+        if(won||lost)this.endGame(won&&lost?'draw':won?0:opponents[0].side);
+        return;
+      }
+      if(alive.length<=1)this.endGame(alive[0]?.side??'draw');
       else if(this.victoryMode==='control'){const winners=alive.filter(p=>p.controlScore>=this.controlGoal);if(winners.length)this.endGame(winners.length===1?winners[0].side:'draw');}return;
     }
     const defeated = [0, 1].map(side => this.victoryMode === 'annihilation'
@@ -1799,7 +1843,7 @@ export class Game {
   endGame(winner) {
     if (this.winner !== null) return;
     this.winner = winner; this.running = false;
-    if (this.victoryMode === 'quick' && typeof winner === 'number') this.units = this.units.filter(u => u.owner === winner);
+    if (this.victoryMode === 'quick' && typeof winner === 'number') this.units = this.units.filter(u => this.isAlly(u.owner,winner));
     this.events.end?.(winner);
   }
 }

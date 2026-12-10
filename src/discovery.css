@@ -3,3 +3,7 @@
 /* 受袭与核预警优先展示，教学下移，保持两个入口都能点击。 */
 #attack-alert:not([hidden])~.battle-tutorial{top:250px;max-height:calc(100% - 370px)}
 #nuclear-alert:not([hidden])~.battle-tutorial{top:326px;max-height:calc(100% - 446px)}
+
+#skirmish-rules { display:grid; gap:.55rem; padding:.65rem .85rem; border:1px solid #586657; }
+#skirmish-rules[hidden] { display:none; }
+#skirmish-rules label { display:flex; align-items:center; gap:.5rem; }

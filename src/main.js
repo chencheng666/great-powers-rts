@@ -1,7 +1,8 @@
+import {SKIRMISH_LAYOUTS,skirmishSeats} from './skirmish.js';
 import { commandEnabled, COMMAND_DOCTRINES, DOCTRINE_COST, DOCTRINE_TIME, doctrineFor } from './command-doctrines.js';
 import { campaignSummary, SNOW_CHAPTERS, CAMPAIGN_KEY, CAMPAIGN_FALLBACK_KEY, CAMPAIGN_RECORD_KEY } from './snow-campaign.js';
 import { fuelProfile, fuelStatus, fuelUnitAvailable, FUEL_SUPPORT } from './fuel-rules.js';
-import { unitAllowedInRoster } from './unit-roster.js';
+import { unitMapSupports, unitAllowedInRoster } from './unit-roster.js';
 import { frontlineEnabled, frontlineBuilding, reinforcementProducer, missingProductionFacility, FRONTLINE_BUILDINGS, FRONTLINE_PRODUCERS } from './frontline-rules.js';
 import { reinforcementDomain } from './frontline-operations.js';
 import { CRUISE, cruiseAvailability } from './submarine-cruise.js';
@@ -342,6 +343,8 @@ async function deployGame(save = null, onlinePayload = null) {
   if (state.loading) return;
   state.loading = true;
   document.dispatchEvent(new CustomEvent('gp-deploying',{detail:true}));
+  const openingMap=save?.config?.mapId||onlinePayload?.config?.mapId||CHALLENGES[state.launchChallenge]?.mapId||$('#map-select').value;
+  playerTelemetry.begin(openingMap);
   performance.mark('gp-deploy-start');
   $('#deployment-status').hidden = false;
   $('#deployment-status').textContent = '正在载入战场模型，首次进入需要下载，完成后本页复用';
@@ -375,7 +378,7 @@ async function deployGame(save = null, onlinePayload = null) {
   state.mapId = $('#map-select').value;
   state.victoryMode = document.querySelector('[data-victory].active')?.dataset.victory || 'quick';
   const events = { notice: toast, shot: beep, voice: key => gameAudio.say(key), selection: updateSelection, end: showResult, campaign:showCampaignIntermission };
-  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1 });
+  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { skirmishLayout:!state.recommendedEntry&&!candidateMode?$('#skirmish-layout').value:null, strategicEnabled:$('#strategic-enabled').checked,sharedArsenal:$('#shared-arsenal').checked,scienceArsenal:$('#science-arsenal').checked, campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1 });
   state.launchChallenge = null;state.launchCampaign=null;
   if(state.game.campaign || state.game.map.islandObjective){state.mapId=state.game.mapId;state.victoryMode=state.game.victoryMode;}
   if (state.game.challenge) { state.mapId=state.game.mapId; state.victoryMode=state.game.victoryMode;state.difficulty='standard'; }
@@ -405,7 +408,7 @@ async function deployGame(save = null, onlinePayload = null) {
   window.scrollTo(0, 0);
   $('#side-faction').textContent = state.game.faction.name;
   $('#faction-short').textContent = `我方：${state.game.faction.name}`;
-  $('#enemy-short').textContent = state.game.map.snowToSea?'5个电脑阵营 · 各自为战':state.game.players.length>2?`其他 ${state.game.players.length-1} 方 · 六方实验 · 每席40单位`:`敌方：${state.game.enemyFaction.name}${onlinePayload?' · '+onlinePayload.room.members[1-onlinePayload.seat].name:''}`;
+  $('#enemy-short').textContent = state.game.skirmishLayout ? SKIRMISH_LAYOUTS[state.game.skirmishLayout] + (state.game.sharedArsenal?' · 共享军械库':'') : state.game.map.snowToSea?'5个电脑阵营 · 各自为战':state.game.players.length>2?`其他 ${state.game.players.length-1} 方 · 六方实验 · 每席40单位`:`敌方：${state.game.enemyFaction.name}${onlinePayload?' · '+onlinePayload.room.members[1-onlinePayload.seat].name:''}`;
   $('#battle-status').textContent = state.game.sandbox ? '指挥官沙盘 · 不计荣誉' : '战斗进行中';
   $('#battle-objective').textContent = VICTORY_MODES[state.victoryMode].description;
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
@@ -442,6 +445,13 @@ async function deployGame(save = null, onlinePayload = null) {
   updateSelection();
   state.lastFrame = 0;
   const token = ++state.loopToken;
+  playerTelemetry.activeBattle=state.game.battleId;
+  playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
+  playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
+  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.campaign && !state.snowIntroShown){
+    toast('先选中港口旁的巡逻艇。第一艘补给船抵港后，物资会转入资金。');
+    state.snowIntroShown=true;
+  }
   requestAnimationFrame(now => frame(now, token));
   if (save) showModal('战局已恢复', `<p>${state.game.map.name} · ${seconds(state.game.time)} · ${state.game.faction.name}</p>`, `<button class="primary-btn" data-modal="resume">${icon('play')} 继续作战</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
   if(state.game.campaign&&!save)saveCampaignCheckpoint(true);
@@ -464,7 +474,7 @@ function updateFieldPanel() {
   $('#field-controls').hidden = !unit;
   $('#field-view-btn').setAttribute('aria-expanded',String(!!unit));
   if (!unit) return;
-  $('#field-subject').textContent = equipmentProfile(game.players[0].faction,unit.type,game.map.future).name;
+  $('#field-subject').textContent = equipmentProfile(unit.equipmentFaction || game.players[0].faction,unit.type,game.map.future).name;
   const fuel = fuelStatus(game,unit);
   const freight = unit.freight;
   const action = fuel || (freight ? FREIGHT_STATUS[freight.blockedReason || freight.phase] || '运输中' : unit.order ? '执行指令' : '待命');
@@ -525,6 +535,7 @@ function advanceFrame(now, token) {
 function handleBattleFailure(error, retry = {}) {
   if (state.renderFailure) return;
   const contextLost = state.graphicsContextLost || /context.?lost|图形设备连接中断/i.test(error?.message || '');
+  if(retry.startup)playerTelemetry.stage('failed',playerTelemetry.attemptMap);
   playerTelemetry.error('render', errorDetail(error, { stage: contextLost ? 'context' : retry.startup ? 'startup' : 'frame' }));
   ++state.loopToken;
   state.renderFailure = retry;
@@ -600,6 +611,12 @@ function updateUI(force = false) {
   if (g.map.islandObjective) {
     const {name,beacons,hold}=g.map.islandObjective;
     $('#battle-objective').textContent=`${name} · 信标 ${g.islandSignalsHeld}/${beacons.length} · 驻守 ${Math.min(hold,Math.floor(p.controlScore+1e-6))}/${hold} 秒`;
+  } else if (g.skirmishLayout) {
+    const scores=skirmishSeats(g.mapId,g.skirmishLayout).map(side=>{
+      const p=g.players[side], label=side===0?'我方':g.isAlly(0,side)?'友军':'对手';
+      return label+(side+1)+' '+FACTIONS[p.faction].short+' '+(p.eliminated?'出局':g.victoryMode==='control'?Math.floor(p.controlScore):'在场');
+    });
+    $('#battle-objective').textContent=scores.join(' · ');
   } else if (g.victoryMode === 'control') $('#battle-objective').textContent = `信标积分 ${Math.floor(p.controlScore)} : ${Math.floor(g.players[1].controlScore)} / ${g.controlGoal}`;
   if (g.challenge) { const s=challengeStatus(g);$('#battle-objective').textContent=`${s.definition.name} · 剩余 ${s.seconds} 秒 · ${isIslandWatch(g)?watchSummary(g).status+' · ':g.challenge.operation?theaterSummary(g)+' · ':''}${isLifeline(g)?`海运 ${lifelineSummary(g).delivered} / ${freightRules(g).goal} · `:g.challenge.intel?`情报 ${g.challenge.intel.completed} / ${s.definition.nodes.length} · `:g.challenge.beachhead?`驻守 ${Math.floor(g.challenge.beachhead.hold)} / ${s.definition.holdTime} 秒 · `:''}${s.definition.targetName} ${s.health}%`; }
   if(g.campaign){const c=campaignSummary(g);$('#battle-objective').textContent=`连续战役 ${c.chapter}/3 · ${c.name} · 驻守 ${c.hold}/${c.holdGoal}秒`;}
@@ -732,26 +749,29 @@ function updateSidebar(force = false) {
       else if (g.startBuild(0, button.dataset.build)) updateUI(true);
     }));
   } else if (state.tab === 'units') {
-    root.innerHTML = (frontlineEnabled(g)?FRONTLINE_PRODUCERS:PRODUCERS).map(producer => {
-      const types = UNIT_ORDER.filter(type => unitAllowedInRoster(type,g.map) && fuelUnitAvailable(g,type) && (type !== 'harvester' || g.economyMode === 'mining') && UNITS[type].producer && reinforcementProducer(g,type) === producer && (!UNITS[type].faction || UNITS[type].faction === p.faction) && (!UNITS[type].naval || g.map.water) && supportsMap(UNITS[type].map, g.mapId));
+    const origin=g.sharedArsenal?(p.armoryOrigin||p.faction):p.faction;
+    const picker=g.sharedArsenal?'<label>装备体系 <select id="armory-origin">'+Object.entries(FACTIONS).map(([id,f])=>'<option value="'+id+'"'+(id===origin?' selected':'')+'>'+f.name+'</option>').join('')+'</select></label>':'';
+    root.innerHTML = picker + (frontlineEnabled(g)?FRONTLINE_PRODUCERS:PRODUCERS).map(producer => {
+      const types = UNIT_ORDER.filter(type => unitAllowedInRoster(type,g.map) && fuelUnitAvailable(g,type) && (type !== 'harvester' || g.economyMode === 'mining') && UNITS[type].producer && reinforcementProducer(g,type) === producer && (!UNITS[type].faction || UNITS[type].faction === origin) && (!UNITS[type].naval || g.map.water) && unitMapSupports(type,g));
       if (!types.length) return '';
       const facilities = g.ownedBuildings(0, producer), count = facilities.reduce((sum,b) => sum + b.queue.length + (b.active ? 1 : 0),0);
       const producerName = lunarBuildingProfile(g.map.future, producer, frontlineBuilding(g,producer)).name;
       return `<section class="production-group" data-producer="${producer}"><h3><span>${producerName}</span><small data-producer-status="${producer}">${!facilities.length ? '未部署' : count ? `${count} 项生产任务` : '待命'}</small>${count ? `<button class="icon-btn" data-cancel-producer="${producer}" title="取消${producerName}当前生产" aria-label="取消${producerName}当前生产">${icon('x')}</button>` : ''}</h3><div class="action-list">${types.map(type => {
         const d = UNITS[type], missing = missingProductionFacility(g, 0, type), locked = !!missing;
-        const profile = equipmentProfile(p.faction, type, g.map.future);
+        const profile = equipmentProfile(origin, type, g.map.future);
         const label = locked ? `需要 ${lunarBuildingProfile(g.map.future, missing, frontlineBuilding(g, missing)).name}` : frontlineEnabled(g) ? frontlineUnitDescription(type) : isLunarRobot(g.map, type) ? '电池驱动 · 电力充能' : d.desc;
-        return `<button class="action-card ${locked ? 'locked' : ''}" data-unit="${type}" ${locked ? 'disabled' : ''} title="${profile.category} · ${profile.country}：${profile.description}；游戏定位：${d.desc}"><span class="action-icon"><img src="${modelThumbnail(frontlineEnabled(g)&&type==='refinery'?'frontlineWarehouse':equipmentModel(p.faction, type, g.map.future), teamVisual(0).color)}" alt=""></span><span class="action-text"><strong>${profile.name}</strong>${unitRole(type, p.faction) ? `<em class="unit-role">${unitRole(type, p.faction)}</em>` : ''}<span class="unit-stock" data-unit-stock="${type}">现有 0</span><small>${label} · ${profile.category}</small></span><span class="action-cost">¤ ${fmt(g.unitCost(0, type))}<small>${Math.ceil(productionDuration(g, {owner:0,type:producer}, type))} 秒</small></span></button>`;
+        return `<button class="action-card ${locked ? 'locked' : ''}" data-unit="${type}" ${locked ? 'disabled' : ''} title="${profile.category} · ${profile.country}：${profile.description}；游戏定位：${d.desc}"><span class="action-icon"><img src="${modelThumbnail(equipmentModel(origin, type, g.map.future), teamVisual(0).color)}" alt=""></span><span class="action-text"><strong>${profile.name}</strong>${unitRole(type, origin) ? `<em class="unit-role">${unitRole(type, origin)}</em>` : ''}<span class="unit-stock" data-unit-stock="${type}">现有 0</span><small>${label} · ${profile.category}</small></span><span class="action-cost">¤ ${fmt(g.unitCost(0, type))}<small>${Math.ceil(productionDuration(g, {owner:0,type:producer}, type))} 秒</small></span></button>`;
       }).join('')}</div></section>`;
     }).join('');
-    root.querySelectorAll('[data-unit]').forEach(button => button.addEventListener('click', () => { if (!g.queueUnit(0, button.dataset.unit)) toast(frontlineEnabled(g)?'接收队列或编制已满；舰载机需要有空位的航母':UNITS[button.dataset.unit].limit?'该装备已达到数量上限（含生产队列），或队列已满':'生产队列已满', true); updateUI(true); }));
+    root.querySelector('#armory-origin')?.addEventListener('change',event=>{p.armoryOrigin=event.target.value;updateUI(true);});
+    root.querySelectorAll('[data-unit]').forEach(button => button.addEventListener('click', () => { if (!g.queueUnit(0, button.dataset.unit,origin)) toast(frontlineEnabled(g)?'接收队列或编制已满；舰载机需要有空位的航母':UNITS[button.dataset.unit].limit?'该装备已达到数量上限（含生产队列），或队列已满':'生产队列已满', true); updateUI(true); }));
     root.querySelectorAll('[data-cancel-producer]').forEach(button => button.addEventListener('click', () => {
       const facilities = g.ownedBuildings(0, button.dataset.cancelProducer), facility = facilities.find(b => b.active) || facilities.find(b => b.queue.length);
       if (facility) g.cancelUnitProduction(0, facility.id);
       updateUI(true);
     }));
   } else {
-    const ready = g.hasBuilding(0, 'super') && g.hasPower(0) && p.abilityCharge >= 100 && p.abilityCooldown <= 0 && p.credits >= 650;
+    const ready = g.strategicEnabled!==false && g.hasBuilding(0, 'super') && g.hasPower(0) && p.abilityCharge >= 100 && p.abilityCooldown <= 0 && p.credits >= 650;
     root.innerHTML = `<div class="tactic-panel" style="--faction-color:${faction.color}"><div class="tactic-banner"><strong>${faction.role}</strong><p>${faction.summary}<br>${faction.perk}</p></div><div class="ability-card"><div class="ability-card-header"><strong>${faction.ability}</strong>${icon('crosshair')}</div><p>${faction.abilityDesc}</p><div class="ability-charge"><div style="width:${p.abilityCharge}%"></div></div><div class="ability-meta"><span>充能 ${Math.floor(p.abilityCharge)}%</span><span>消耗 ¤ 650</span></div><button class="ability-button" id="ability-button" ${ready ? '' : 'disabled'}>${ready ? p.faction === 'china' ? '启动协同电子防护' : '选择打击区域' : !g.hasBuilding(0, 'super') ? (frontlineEnabled(g)?'需要指挥中心、仓库与机场':'需要战略武器站') : !g.hasPower(0) ? '电力不足' : p.abilityCooldown > 0 ? `冷却 ${Math.ceil(p.abilityCooldown)} 秒` : p.credits < 650 ? '资金不足' : '正在充能'}</button></div><div class="tactic-details">${g.economyMode==='convoy'?'<div>运输卸货到账：空运720、海运900，护送物资才能保持收入</div>':'<div>黄矿：每份1资金 · 宝石：每份2资金</div>'}<div>中立油井：每座 +11 资金/秒</div><div>雷达信标：占领后获得中央视野与小地图</div><div>断电：炮塔与雷达停用，高级生产减速</div><div>胜利目标：${VICTORY_MODES[g.victoryMode].description.replace('240', String(g.controlGoal))}</div></div></div>`;
     $('#ability-button').addEventListener('click', () => {
       if (p.faction === 'china') g.castAbility(0, 0);
@@ -774,6 +794,7 @@ function updateSidebar(force = false) {
     $('#satellite-button').addEventListener('click', () => { g.activateSatellite(0); updateUI(true); });
     const cyberReady=g.hasBuilding(0,'super')&&g.hasPower(0)&&!p.cyberPending&&(p.cyberCharge||0)>=INTELLIGENCE_RULES.cyberCharge&&p.credits>=INTELLIGENCE_RULES.cyberCost&&!g.isControlLocked(0);
     root.querySelector('.tactic-details').insertAdjacentHTML('beforebegin',`<div class="ability-card"><div class="ability-card-header"><strong>指令链路干扰</strong>${icon('network')}</div><p>120 秒充能 · 12 秒预警 · 干扰新指令 4 秒<br>部队仍自动还击；源站摧毁或断电立即解除。</p><div class="ability-meta"><span>${Math.floor(p.cyberCharge||0)} / 120 秒</span><span>¤ 500</span></div><button id="cyber-button" class="ability-button" ${cyberReady?'':'disabled'}>${icon('radio-tower')}${cyberReady?'排程网络攻击':p.cyberPending?'攻击已排程':!g.hasBuilding(0,'super')?(frontlineEnabled(g)?'需要指挥中心、仓库与机场':'需要战略武器站'):!g.hasPower(0)?'电力不足':p.credits<500?'资金不足':'网络系统充能中'}</button></div>`);
+    if(g.strategicEnabled===false){ $('#cyber-button').disabled=true; $('#ability-button').disabled=true; }
     $('#cyber-button').addEventListener('click',()=>{g.launchCyber(0);updateUI(true);});
     if(g.nuclearEnabled){
       const ready=g.nuclearReady(0),pending=p.nuclearPending;
@@ -814,7 +835,7 @@ function updateSelection() {
   const touch = window.matchMedia('(pointer: coarse)').matches;
   if (!selected.length) panel.innerHTML = `<span class="hud-label">当前选择</span><strong>未选择单位</strong><span>${touch ? '轻点选择 · 拖动地图' : '左拖框选 · 右拖平移 · 右键指令'}</span>`;
   else if (selected.length === 1) {
-    const e = selected[0], profile = e.kind === 'unit' ? equipmentProfile(g.players[e.owner].faction, e.type, g.map.future) : null, name = profile ? profile.name : lunarBuildingProfile(g.map.future, e.type, BUILDINGS[e.type]).name;
+    const e = selected[0], profile = e.kind === 'unit' ? equipmentProfile(e.equipmentFaction || g.players[e.owner].faction, e.type, g.map.future) : null, name = profile ? profile.name : lunarBuildingProfile(g.map.future, e.type, BUILDINGS[e.type]).name;
     const actions = e.kind === 'building' ? `<div class="selection-actions"><button type="button" data-action="repair" class="${e.repairing ? 'active' : ''}" title="${e.hp >= e.maxHp && !e.repairing ? '建筑完好' : e.repairing ? '停止维修' : '维修建筑'}" ${e.hp >= e.maxHp && !e.repairing ? 'disabled' : ''}>${icon('wrench')}</button>${e.type === 'hq' ? '' : `<button type="button" data-action="sell" title="出售建筑，返还一半造价" aria-label="出售建筑">${icon('coins')}<span>出售</span></button>`}</div>` : e.type === 'apc' ? `<div class="selection-actions"><button type="button" data-action="unload" title="乘员下车" aria-label="乘员下车">${icon('log-out')}</button></div>` : '';
     const robot = e.kind === 'unit' && isLunarRobot(g.map, e.type);
     const unitActions = e.kind === 'unit' && e.owner === 0 && !UNITS[e.type].tags.includes('logistics') ? `<div class="selection-actions">${UNITS[e.type].capacity ? `<button type="button" data-action="unload" title="卸载部队" aria-label="卸载部队">${icon('log-out')}</button>` : ''}${robot || fuelProfile(g,e) || UNITS[e.type].ammo || UNITS[e.type].tags.some(t => ['air', 'ship'].includes(t)) ? `<button type="button" data-action="resupply" title="${robot ? '返回充电维修' : '返回基地维修补给'}" aria-label="${robot ? '返回充电维修' : '返回基地维修补给'}">${icon(robot ? 'battery-charging' : 'fuel')}</button>` : ''}${e.type === 'supply' ? `<button type="button" data-action="auto-supply" class="${e.autoSupply !== false ? 'active' : ''}" aria-pressed="${e.autoSupply !== false}" title="自动寻找保障目标" aria-label="自动寻找保障目标">${icon('scan-search')}</button>` : ''}</div>` : '';
@@ -992,6 +1013,7 @@ function requestMainMenu() {
 }
 
 function returnToMenu() {
+  if(state.game?.running) playerTelemetry.stage('left',state.game.mapId,playerTelemetry.attempt,state.game);
   backgroundPause.cancel();
   if(state.game?.online)onlineClient.leave();
   ++state.loopToken; state.keys.clear(); state.game = null;
@@ -1670,7 +1692,7 @@ function updateVoiceOptions() {
 }
 
 const playerTelemetry=new PlayerTelemetry({version:`${GAME_VERSION}+${BUILD_ID}`,desktop:isDesktop(),enabled:!isUtools(),getGame:()=>state.game});
-setupMenuVideo(globalThis, detail => playerTelemetry.error('resource', detail));
+setupMenuVideo(globalThis, detail => playerTelemetry.error('resource', detail),event=>playerTelemetry.stage(event,'menu','menu'));
 const onlineClient=new OnlineClient({
   onIdentity:name=>playerTelemetry.identify(name),
   refreshIcons, prepare:()=>prepareRenderer(),onNotice:toast,
@@ -1689,6 +1711,7 @@ drawFactionPicker();
 $('#map-select').innerHTML = Object.entries(MAPS).sort(([a],[b])=>Number(b==='snowtosea')-Number(a==='snowtosea')).filter(([,map])=>!map.missionOnly&&(!candidateMode||map.maxPlayers===6&&!map.singleplayerOnly)).map(([id, map]) => `<option value="${id}">${map.name} · ${map.sector}</option>`).join('');
 $('#map-select').value = state.mapId;
 const updateMapRules=()=>{
+  $('#skirmish-rules').hidden=candidateMode||MAPS[$('#map-select').value]?.maxPlayers!==6;
   const mapId=$('#map-select').value,objective=MAPS[mapId]?.islandObjective,enabled=supportsNuclearMap(mapId);
   $('#nuclear-option').hidden=!enabled;
   if(!enabled) $('#nuclear-enabled').checked=false;
@@ -1703,6 +1726,7 @@ const updateMapRules=()=>{
   }
 };
 $('#map-select').addEventListener('change',updateMapRules);updateMapRules();
+$('#shared-arsenal').addEventListener('change',()=>{const science=$('#science-arsenal');science.disabled=!$('#shared-arsenal').checked;if(science.disabled)science.checked=false;});
 setupMapDiscovery();
 if (location.protocol === 'file:') $('#desktop-download-link').href = 'https://www.daguojueqi.site/downloads/';
 setupControls();
@@ -1711,6 +1735,17 @@ $('#quick-voyage-btn').addEventListener('click',()=>{
   if (candidateMode || state.loading) return;
   state.launchChallenge='lifeline';state.launchVoyage=true;startGame();
 });
+if(typeof IntersectionObserver==='function'){
+  const cards=new IntersectionObserver(entries=>{
+    for(const {target,isIntersecting} of entries)if(isIntersecting){
+      const mapId=target.dataset.mapChoice || ({land:'valleyTraining',snow:'snowtosea',cai:'caiStrait'})[target.dataset.quickPreset];
+      playerTelemetry.stage('shown',mapId,'menu');cards.unobserve(target);
+    }
+  });
+  for(const c of document.querySelectorAll('[data-quick-preset]'))cards.observe(c);
+  const list=$('#map-browser-list');
+  new MutationObserver(()=>{for(const c of list.children)if(c.dataset.mapChoice)cards.observe(c)}).observe(list,{childList:true});
+}
 setupQuickEntry({
   candidate: candidateMode,
   onContinue: () => $('#continue-btn').click(),
