@@ -67,6 +67,21 @@ const crossesRect = (start, end, rect) => {
 };
 let nextId = 1;
 
+// 寻路同步执行。每次还原静态地形，再叠加当前单位看得见的障碍。
+function resetNavigationGrid(grid, restoreTerrain) {
+  for (const row of grid.nodes) {
+    for (const node of row) {
+      if (restoreTerrain) node.walkable = node.terrainWalkable;
+      if (!node.opened) continue;
+      node.opened = false;
+      node.closed = false;
+      node.h = 0;
+      node.parent = null;
+    }
+  }
+  return grid;
+}
+
 export class Game {
   constructor(playerFaction, enemyFaction, events = {}, options = {}) {
     if (!options.multiplayer && Object.hasOwn(CHALLENGES,options.challengeId)) {
@@ -1485,9 +1500,10 @@ export class Game {
       if (this.map.barriers.length || this.map.islands) for (let cy = 0; cy < rows; cy++) for (let cx = 0; cx < cols; cx++) {
         if (this.isGroundBlocked((cx + .5) * cell, (cy + .5) * cell, terrainRadius)) terrain.setWalkableAt(cx, cy, false);
       }
+      for (const row of terrain.nodes) for (const node of row) node.terrainWalkable = node.walkable;
       this.groundNavigation.set(terrainKey, terrain);
     }
-    const grid = this.groundNavigation.get(terrainKey).clone();
+    const grid = resetNavigationGrid(this.groundNavigation.get(terrainKey), true);
     for (const b of this.buildings) {
       if (b.hp <= 0 || !this.canSeeEntity(u.owner, b)) continue;
       const r = b.size * 0.49 + (UNITS[u.type].tags.includes('infantry') ? 4 : 11);
@@ -1545,7 +1561,7 @@ export class Game {
       }
       const alternate = closest && { x: (closest.x + .5) * cell, y: (closest.y + .5) * cell };
       if (alternate && distance(alternate, goal) < 360 && (u.navigationStalled || closest !== start)) {
-        rawPath = finder.findPath(sx, sy, closest.x, closest.y, grid.clone());
+        rawPath = finder.findPath(sx, sy, closest.x, closest.y, resetNavigationGrid(grid, false));
         if (rawPath.length) { u.order = { ...u.order, ...alternate }; u.pathGoal = ''; delete u.navigationProgress; u.navigationStalled = false; }
       }
     }

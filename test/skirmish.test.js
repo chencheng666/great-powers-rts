@@ -38,3 +38,17 @@ test('经典单机仍使用自己的装备和原有地图规则',()=>{
   assert.equal(Boolean(unitMapSupports('railgun',game)),false);
   assert.equal(Game.fromSave(game.toSave()).skirmishLayout,null);
 });
+
+test('连续寻路清除前一支部队的临时障碍和搜索状态',()=>{
+  const g=make('sixfront','duel'), tank=g.ownedUnits(0,'tank')[0];
+  const start={x:tank.x,y:tank.y}, goal={x:start.x+320,y:start.y+100};
+  const original=g.findPath(tank,goal,0);
+  assert.ok(original.length);
+  const blocker=g.spawnUnit(0,'tank',original[0].x,original[0].y);
+  g.findPath(tank,goal,0,[blocker]);
+  blocker.x=goal.x+1200;blocker.y=goal.y;
+  const reused=g.findPath(tank,goal,0);
+  g.groundNavigation.clear();
+  assert.deepEqual(reused,g.findPath(tank,goal,0));
+  assert.deepEqual(reused,original);
+});
