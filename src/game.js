@@ -1,3 +1,4 @@
+import { newRelay, planRelayFreight, checkRelay } from './tidal-relay.js';
 import { SKIRMISH_LAYOUTS, skirmishSeats, alliedSeats, queueEquipment, startProduction } from './skirmish.js';
 import { harborPoint } from './cai-harbor-layout.js';
 import { commandDoctrines, doctrineFactor } from './command-doctrines.js';
@@ -75,6 +76,11 @@ export class Game {
       playerFaction = 'china'; enemyFaction = 'asia';
     }
     if(options.campaignId==='snowline'&&!options.multiplayer)options={...options,mapId:'snowtosea',victoryMode:'annihilation',sandbox:null,challengeId:undefined};
+    const relay = options.tidalRelay === true && !options.multiplayer && !options.campaignId && !options.challengeId;
+    if (relay) {
+      options = { mapId: 'snowtosea', skirmishLayout: 'teams', victoryMode: 'control', difficulty: 'standard', strategicEnabled: false };
+      this.relay = newRelay();
+    }
     this.events = events;
     this.multiplayer = !!options.multiplayer;
     this.battleId = createBattleId();
@@ -186,6 +192,7 @@ export class Game {
     game.battleStats = copy.state.battleStats || createBattleStats(game.time,game.playerCount);
     game.battleStats.unitLosses ||= createLossBreakdown(game.time,game.playerCount);
     game.challenge = copy.state.challenge;
+    if (copy.state.relay) game.relay = copy.state.relay;
     game.sandbox = copy.config.sandbox ? { ...copy.config.sandbox } : null;
     // 旧战局不凭空追加可领奖的物资；新局和新存档才包含资源争夺点。
     game.resourceSites=copy.state.resourceSites||[];
@@ -652,7 +659,10 @@ export class Game {
     dt = Math.max(0, Math.min(dt, 0.05));
     this.time += dt;
     this.pathRequests=0;
-    this.entityLookup=new Map([...this.units,...this.buildings,...this.oil,...this.beacons,...this.resourceSites].map(e=>[e.id,e]));
+    this.entityLookup = new Map();
+    for (const group of [this.units, this.buildings, this.oil, this.beacons, this.resourceSites]) {
+      for (const e of group) this.entityLookup.set(e.id, e);
+    }
     this.recalculatePower();
     this.updateIntelligence(dt);
     this.updateDeterrence(dt);
@@ -661,10 +671,13 @@ export class Game {
     this.updateFuelSystem(dt);
     this.updateJointMissions();
     for (const p of this.players) {
-      battleMetric(this, p.side, 'oilSeconds', this.oil.filter(o => o.owner === p.side).length * dt);
-      battleMetric(this, p.side, 'beaconSeconds', this.beacons.filter(o => o.owner === p.side).length * dt);
-      if (!this.challenge) p.credits += this.oil.filter(o => o.owner === p.side).length * 11 * dt;
-      if (this.victoryMode === 'control' && !this.map.islandObjective) p.controlScore += this.beacons.filter(site => site.owner === p.side).length * dt;
+      let oilCount = 0, beaconCount = 0;
+      for (const site of this.oil) if (site.owner === p.side) oilCount++;
+      for (const site of this.beacons) if (site.owner === p.side) beaconCount++;
+      battleMetric(this, p.side, 'oilSeconds', oilCount * dt);
+      battleMetric(this, p.side, 'beaconSeconds', beaconCount * dt);
+      if (!this.challenge) p.credits += oilCount * 11 * dt;
+      if (!this.relay && this.victoryMode === 'control' && !this.map.islandObjective) p.controlScore += beaconCount * dt;
       p.abilityCooldown = Math.max(0, p.abilityCooldown - dt);
       if (this.hasBuilding(p.side, 'super') && this.hasPower(p.side) && p.abilityCharge < 100) p.abilityCharge = Math.min(100, p.abilityCharge + dt * 0.85);
       this.updateBuildQueue(p, dt);
@@ -1392,14 +1405,24 @@ export class Game {
     u.pathTimer -= dt;
     const neighbors = (this.unitIndex || new UnitSpatialIndex(this.units)).nearby(u);
     const ahead = u.path[0] || goal, direction = Math.atan2(ahead.y - u.y, ahead.x - u.x);
+    const cos = Math.cos(direction), sin = Math.sin(direction), ownRadius = unitRadius(u);
+    const margin = UNITS[u.type].speed * .65;
     const blocksAhead = (other, radius) => {
       const dx = other.x - u.x, dy = other.y - u.y;
-      const forward = dx * Math.cos(direction) + dy * Math.sin(direction), across = Math.abs(dx * Math.sin(direction) - dy * Math.cos(direction));
-      return forward > 0 && forward < unitRadius(u) + radius + UNITS[u.type].speed * .65 && across < unitRadius(u) + radius + 5;
+      const forward = dx * cos + dy * sin;
+      return forward > 0 && forward < ownRadius + radius + margin && Math.abs(dx * sin - dy * cos) < ownRadius + radius + 5;
     };
-    const blockers = neighbors.filter(other => unitLayer(other) === unitLayer(u) && distance(other, goal) > unitRadius(other) + stopDistance && (other.owner === u.owner || this.canSeeEntity(u.owner, other)) && (blocksAhead(other, unitRadius(other)) || !other.order && distance(other, goal) < distance(u, goal) && distance(other, u) < 200));
-    const buildingAhead = this.buildings.some(b => b.hp > 0 && this.canSeeEntity(u.owner, b) && distance(b, goal) > b.size * .5 + stopDistance && blocksAhead(b, b.size * .45));
-    if ((blockers.length || buildingAhead) && this.time >= (u.avoidRepathAt || 0)) { u.pathTimer = 0; u.avoidRepathAt = this.time + .3; }
+    const blockers = [], toGoal = distance(u, goal);
+    for (const other of neighbors) {
+      const radius = unitRadius(other), gap = distance(other, goal);
+      if (gap <= radius + stopDistance) continue;
+      if (!blocksAhead(other, radius) && (other.order || gap >= toGoal || distance(other, u) >= 200)) continue;
+      if (other.owner === u.owner || this.canSeeEntity(u.owner, other)) blockers.push(other);
+    }
+    if (this.time >= (u.avoidRepathAt || 0) && (blockers.length || this.buildings.some(b =>
+      b.hp > 0 && blocksAhead(b, b.size * .45) && distance(b, goal) > b.size * .5 + stopDistance && this.canSeeEntity(u.owner, b)))) {
+      u.pathTimer = 0; u.avoidRepathAt = this.time + .3;
+    }
     const goalCell = `${Math.floor(goal.x / this.world.cell)},${Math.floor(goal.y / this.world.cell)}`;
     if (!u.path.length || u.pathTimer <= 0 || u.pathGoal !== goalCell) {
       if(frontlineEnabled(this)&&this.collectingMoves===false&&this.pathRequests>=3){
@@ -1413,7 +1436,7 @@ export class Game {
     }
     let point = u.path[0] || goal;
     if (distance(u, point) < 6 && u.path.length) { u.path.shift(); point = u.path[0] || goal; }
-    if (!this.moveWithAvoidance(u, point, dt, u.path.length ? 0 : stopDistance)&&this.time>=(u.blockedRepathAt||0)) { u.pathTimer = 0; u.path = [];u.blockedRepathAt=this.time+.35; }
+    if (!this.moveWithAvoidance(u, point, dt, u.path.length ? 0 : stopDistance, neighbors)&&this.time>=(u.blockedRepathAt||0)) { u.pathTimer = 0; u.path = [];u.blockedRepathAt=this.time+.35; }
   }
 
   canOccupyUnit(unit, point, buildings = this.buildings) {
@@ -1426,11 +1449,11 @@ export class Game {
     return !this.isGroundBlocked(point.x, point.y, radius) && !buildings.some(b => {if(b.hp<=0)return false;const minimum=b.size*.45+radius;if(Math.abs(b.x-point.x)>=minimum||Math.abs(b.y-point.y)>=minimum)return false;const next=distance(b,point);if(next>=minimum)return false;const previous=Number.isFinite(unit.x)&&Number.isFinite(unit.y)?distance(b,unit):Infinity;return previous>=minimum||next<=previous+.001;});
   }
 
-  moveWithAvoidance(unit, point, dt, stopDistance = 0) {
+  moveWithAvoidance(unit, point, dt, stopDistance = 0, candidates) {
     const dist = distance(unit, point), amount = Math.min(UNITS[unit.type].speed * doctrineFactor(this,unit,'speed') * dt * (unit.jammedUntil > this.time ? .6 : 1), Math.max(0, dist - stopDistance));
     if (amount <= .001) return true;
     const angle = Math.atan2(point.y - unit.y, point.x - unit.x), radius = unitRadius(unit);
-    const neighbors = (this.unitIndex || new UnitSpatialIndex(this.units)).nearby(unit);
+    const neighbors = candidates ?? (this.unitIndex || new UnitSpatialIndex(this.units)).nearby(unit);
     const layer = unitLayer(unit);
     // 可见性、碰撞半径与当前间距每帧只计算一次，避免十一条候选方向反复查询。
     const reach = Math.max(amount, Math.min(dist, amount + UNITS[unit.type].speed * .4)), nearby = [];
@@ -1447,14 +1470,18 @@ export class Game {
       const reach = b.size * .45 + 14 + amount;
       return b.hp > 0 && Math.abs(b.x-unit.x) <= reach && Math.abs(b.y-unit.y) <= reach;
     }) : this.buildings;
+    const lookDistance = Math.min(dist, amount + UNITS[unit.type].speed * .4);
     let best = null, bestScore = Infinity;
     for (const turn of [0, .35, -.35, .7, -.7, 1.1, -1.1, 1.5, -1.5, 2.1, -2.1]) {
-      const heading = angle + turn, next = { x: unit.x + Math.cos(heading) * amount, y: unit.y + Math.sin(heading) * amount };
+      // 非直行候选至少付出转向代价，直行无阻即可提前结束。
+      if (turn !== 0 && bestScore < dist - amount + amount * .027) break;
+      const heading = angle + turn, cos = Math.cos(heading), sin = Math.sin(heading);
+      const next = { x: unit.x + cos * amount, y: unit.y + sin * amount };
       if (!this.canOccupyUnit(unit, next, nearbyBuildings)) continue;
       if((layer==='ground'||this.map.snowToSea&&unit.type!=='containerShip'&&['naval','submerged'].includes(layer))&&nearby.some(other=>{if(other.freight)return false;const squared=(next.x-other.x)**2+(next.y-other.y)**2;return squared<other.collisionSquared&&squared<=other.previousSquared;}))continue;
       let score = distance(next, point) + Math.abs(turn) * amount * .08 + (turn < 0 ? amount * .015 : 0);
       if(unitLayer(unit)==='ground'&&unit.avoidUntil>this.time&&turn*unit.avoidSide<-.1)score+=amount*.85;
-      const look = { x: unit.x + Math.cos(heading) * Math.min(dist, amount + UNITS[unit.type].speed * .4), y: unit.y + Math.sin(heading) * Math.min(dist, amount + UNITS[unit.type].speed * .4) };
+      const look = { x: unit.x + cos * lookDistance, y: unit.y + sin * lookDistance };
       for (const other of nearby) {
         const nextSquared = (next.x - other.x) ** 2 + (next.y - other.y) ** 2;
         if (nextSquared < other.minimumSquared) score += (other.minimum - Math.sqrt(nextSquared)) * (unit.type === 'harvester' ? 8 : 3);
@@ -1498,11 +1525,7 @@ export class Game {
     for (const b of this.buildings) {
       if (b.hp <= 0 || !this.canSeeEntity(u.owner, b)) continue;
       const r = b.size * 0.49 + (UNITS[u.type].tags.includes('infantry') ? 4 : 11);
-      for (let cy = Math.max(0, Math.floor((b.y - r) / cell)); cy <= Math.min(rows - 1, Math.floor((b.y + r) / cell)); cy++) {
-        for (let cx = Math.max(0, Math.floor((b.x - r) / cell)); cx <= Math.min(cols - 1, Math.floor((b.x + r) / cell)); cx++) {
-          if (distance({ x: cx * cell + cell / 2, y: cy * cell + cell / 2 }, b) < r) grid.setTemporary(cx, cy, false);
-        }
-      }
+      grid.blockBuilding(b, cell, r);
     }
     // 只绕开附近已知的同层单位，避免通过寻路提前泄露迷雾内的敌军。
     for (const other of obstacles) {
@@ -1513,7 +1536,7 @@ export class Game {
       if (!parkedIds.has(other.id) && distance(other, goal) < radius + stopDistance) continue;
       for (let y = Math.max(0, Math.floor((other.y - radius) / cell)); y <= Math.min(rows - 1, Math.floor((other.y + radius) / cell)); y++) {
         for (let x = Math.max(0, Math.floor((other.x - radius) / cell)); x <= Math.min(cols - 1, Math.floor((other.x + radius) / cell)); x++) {
-          if (distance({ x: x * cell + cell / 2, y: y * cell + cell / 2 }, other) < radius) grid.setTemporary(x, y, false);
+          if (((x + .5) * cell - other.x) ** 2 + ((y + .5) * cell - other.y) ** 2 < radius * radius) grid.setTemporary(x, y, false);
         }
       }
     }
@@ -1582,9 +1605,15 @@ export class Game {
         const minX = clamp(Math.floor((s.x - s.sight) / this.world.fog), 0, cols - 1), maxX = clamp(Math.floor((s.x + s.sight) / this.world.fog), 0, cols - 1);
         const minY = clamp(Math.floor((s.y - s.sight) / this.world.fog), 0, rows - 1), maxY = clamp(Math.floor((s.y + s.sight) / this.world.fog), 0, rows - 1);
         for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++) {
-          const cell = { x: (x + 0.5) * this.world.fog, y: (y + 0.5) * this.world.fog };
-          if (distance(s, cell) >= s.sight || !s.overTerrain && this.map.barriers.some(rect => crossesRect(s, cell, rect))) continue;
-          visible[y * cols + x] = true; explored[y * cols + x] = true;
+          const index = y * cols + x;
+          if (visible[index]) continue;
+          const cx = (x + .5) * this.world.fog, cy = (y + .5) * this.world.fog;
+          if ((cx - s.x) ** 2 + (cy - s.y) ** 2 >= s.sight ** 2) continue;
+          if (!s.overTerrain && this.map.barriers.length) {
+            const cell = { x: cx, y: cy };
+            if (this.map.barriers.some(rect => crossesRect(s, cell, rect))) continue;
+          }
+          visible[index] = true; explored[index] = true;
         }
       }
     }
@@ -1638,6 +1667,7 @@ export class Game {
   }
 
   updateAI(side=1) {
+    if (this.relay) planRelayFreight(this, side);
     if(frontlineEnabled(this))return this.updateFrontlineAI(side);
     const enemySide=this.nearestEnemySide(side);
     if(this.isControlLocked(side))return;
@@ -1826,6 +1856,7 @@ export class Game {
       const alive=this.players.filter(p=>!p.eliminated);
       if(this.skirmishLayout==='teams'){
         const allies=alive.filter(p=>this.isAlly(0,p.side)), opponents=alive.filter(p=>!this.isAlly(0,p.side));
+        if (this.relay) return checkRelay(this, allies.length > 0, opponents.length > 0);
         const reached=team=>this.victoryMode==='control' && team.reduce((sum,p)=>sum+p.controlScore,0)>=this.controlGoal;
         const won=!opponents.length||reached(allies), lost=!allies.length||reached(opponents);
         if(won||lost)this.endGame(won&&lost?'draw':won?0:opponents[0].side);

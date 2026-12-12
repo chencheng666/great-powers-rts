@@ -90,3 +90,16 @@ export function snowElevation(map,x,y){const bridge=snowBridge(map,x,y);return b
 
 // 两岸由桥连通；离岸港岛仍须运输，不能把整个地图都当成同一块陆地。
 export function snowLandConnected(map,a,b){const x=islandIndex(map,a),y=islandIndex(map,b);return x>=0&&y>=0&&(x===y||x<2&&y<2);}
+
+// 让民用货机跨越整道山脊，避免按机腹下的一小块地形反复急升急降。
+// 与地表使用相同的椭圆山体。外圈预留机翼和镜头距离，越过山口后平缓下降。
+export function cargoOverRidge(map, x, y, cruise) {
+  let result = cruise;
+  for (const r of map.mountains) {
+    const a = (r.x2-r.x1)*.5, b = (r.y2-r.y1)*.5;
+    const dx = (x-r.x1-a)/(a+440), dy = (y-r.y1-b)/(b+440);
+    const d = dx*dx + dy*dy;
+    if (d < 1) result = Math.max(result, 165 + 726 * (1-smooth(.02,1,d)));
+  }
+  return result;
+}

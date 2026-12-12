@@ -11,6 +11,7 @@ export function finishAirframe(model) {
     if (!materials.has(source)) {
       const material = source.clone();
       Object.assign(material, surfaceMaps('aircraft'));
+      if (source.map?.userData.surfaceKind === 'cargo') material.map = source.map;
       material.roughness = .72; material.metalness = .32;
       material.vertexColors = true;
       material.normalScale.setScalar(.4); material.envMapIntensity = .75;

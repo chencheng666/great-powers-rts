@@ -1,6 +1,7 @@
 import { formaGeometry } from './forma-world.js';
 import * as THREE from 'three';
 import { bodyLoft, craftedMaterial, mergeParts } from './model-craft.js';
+import { cargoPaint, layoutCargo, transportGlass } from './cargo-livery.js';
 
 export const TRANSPORT_WING = Object.freeze({ rootZ: .7, tipZ: 7.7, height: 2.02, thickness: .075 });
 
@@ -29,7 +30,8 @@ function transportGlazing(body, station, segments) {
         outward.addScaledVector(contribution.fromBufferAttribute(normal,vertex),weight);
       }
       point.addScaledVector(outward.normalize(),.007);
-      positions.push(point.x,point.y,point.z); uv.push(u,(col+v)/segments);
+      positions.push(point.x,point.y,point.z);
+      uv.push((col < 14 ? col+v-8 : 20-col-v)/5,u);
     }
     for (const i of [0,1,2,0,2,5,5,2,3,5,3,4]) indices.push(start+i);
   }
@@ -43,10 +45,12 @@ function transportGlazing(body, station, segments) {
 // 原创外形表达：运输机采用高翼、四发与T形尾翼；中国制空机采用鸭翼和双垂尾。
 export function createModernAircraft(type) {
   const transport = type !== 'fighter_china', root = new THREE.Group(); root.name = type;
-  const shell = craftedMaterial('航空涂层', transport ? '#a5adb0' : '#77858b', transport ? 'aircraft' : 'coating', .57, .27);
+  const freight = type === 'freightPlane';
+  const shell = craftedMaterial('航空涂层', freight ? '#ffffff' : transport ? '#a5adb0' : '#77858b', transport ? 'aircraft' : 'coating', .57, .27);
   const dark = craftedMaterial('发动机与轮舱', '#263137', 'rubber', .86, .1);
   const metal = craftedMaterial('喷口金属', '#6f797c', 'coating', .43, .7);
   const glass = new THREE.MeshPhysicalMaterial({name:'座舱玻璃',color:'#487789',roughness:.13,metalness:.1,clearcoat:1});
+  if (transport) { glass.color.set('#ffffff'); glass.map=transportGlass(); }
   const team = new THREE.MeshStandardMaterial({name:'阵营标识',color:'#59d7ec',emissive:'#59d7ec',emissiveIntensity:.1});
   const add = (geometry, material, position, rotation) => {const mesh=new THREE.Mesh(geometry,material);mesh.position.set(...position);if(rotation)mesh.rotation.set(...rotation);root.add(mesh);return mesh;};
   const plane = (points, y, material=shell, thickness=.075) => {
@@ -60,7 +64,7 @@ export function createModernAircraft(type) {
     root.userData.openAsset = 'procedural-transport';
     root.add(engineDetail);
   }
-  const sections=transport?[[-7,.08,.08],[-5.6,.43,.6],[-3.6,1,1.1],[2.5,1.08,1.12],[4.6,.78,.95],[5.8,.45,.64],[6.6,.07,.12]]:[[-4.5,.12,.43],[-3.7,.36,.62],[-1,.48,.7],[1.3,.38,.46],[3.3,.2,.28],[4.8,.025,.035]];
+  const sections=transport?[[-7,.08,.08],[-5.6,.43,.6],[-3.6,1,1.1],[2.5,1.08,1.12],[4.6,.81,.96],[5.8,.52,.68,.04],[6.38,.32,.42,.04],[6.6,.07,.12]]:[[-4.5,.12,.43],[-3.7,.36,.62],[-1,.48,.7],[1.3,.38,.46],[3.3,.2,.28],[4.8,.025,.035]];
   const body=bodyLoft(sections,28);body.rotateZ(-Math.PI/2);body.translate(0,transport?1.15:.55,0);add(body,shell,[0,0,0]);
   for(const s of [-1,1]) {
     if(transport){
@@ -70,13 +74,13 @@ export function createModernAircraft(type) {
       plane([[-4.9,s*.15],[-6.6,s*3.05],[-7.3,s*3.05],[-6.7,s*.15]],3.9);
       for(const z of [3.1,5.5]){
         add(formaGeometry('airframe-fairing').scale(.8,.8,.12),shell,[-.8,1.57,s*z]);
-        add(new THREE.CylinderGeometry(.34,.39,1.7,16,1,true),shell,[.05,1.14,s*z],[0,0,-Math.PI/2]);
+        add(new THREE.CylinderGeometry(.34,.39,1.7,14,1,true),shell,[.05,1.14,s*z],[0,0,-Math.PI/2]);
         // 短截面回转成进气唇口，深处放暗面。只在近景补风扇，避免用高细分圆环填平进气口。
         const profile = [[.34,0], [.34,.045], [.287,.087], [.249,.064], [.236,-.085]];
-        const rim = new THREE.LatheGeometry(profile.map(([r,y]) => new THREE.Vector2(r,y)),16);
+        const rim = new THREE.LatheGeometry(profile.map(([r,y]) => new THREE.Vector2(r,y)),14);
         add(rim,metal,[.9,1.14,s*z],[0,0,-Math.PI/2]);
-        add(new THREE.CircleGeometry(.25,16),dark,[.814,1.14,s*z],[0,Math.PI/2,0]);
-        add(new THREE.CircleGeometry(.39,16),dark,[-.801,1.14,s*z],[0,-Math.PI/2,0]);
+        add(new THREE.CircleGeometry(.25,14),dark,[.814,1.14,s*z],[0,Math.PI/2,0]);
+        add(new THREE.CircleGeometry(.39,14),dark,[-.801,1.14,s*z],[0,-Math.PI/2,0]);
         const blades = [], bladeUV = [];
         for (let i = 0; i < 8; i++) {
           const angle = i * Math.PI / 4;
@@ -92,7 +96,7 @@ export function createModernAircraft(type) {
         fan.computeVertexNormals();
         engineDetail.add(new THREE.Mesh(fan,metal));
       }
-      add(new THREE.BoxGeometry(2.4,.12,.035),team,[-1.7,1.28,s*1.12]);
+      add(new THREE.BoxGeometry(2.4,.12,.035),team,[-1.7,freight ? .96 : 1.28,s*1.107]);
     }else{
       plane([[.8,s*.55],[-2.65,s*3.65],[-4.05,s*2.6],[-3.2,s*.55]],.62);
       plane([[2.65,s*.35],[1.6,s*1.85],[.65,s*1.75],[1.28,s*.35]],.65);
@@ -113,8 +117,10 @@ export function createModernAircraft(type) {
       add(cap,shell,[x,1.15,0],[0,direction*Math.PI/2,0]);
     }
     const fin=new THREE.Shape();fin.moveTo(-6.6,1.3);fin.lineTo(-6.7,3.95);fin.lineTo(-5.7,3.95);fin.lineTo(-4.6,1.3);fin.closePath();
-    add(new THREE.ExtrudeGeometry(fin,{depth:.12,bevelEnabled:false}),shell,[0,0,-.06]);
+    const tail=new THREE.ExtrudeGeometry(fin,{depth:.12,bevelEnabled:false});
+    add(tail,shell,[0,0,-.06]);
     add(new THREE.BoxGeometry(1.8,.08,1.2),dark,[-4.3,.49,0],[0,0,-.12]);
+    if (freight) layoutCargo(root,body,tail,shell);
   }else{
     const canopy=add(formaGeometry('flight-canopy'),glass,[1.85,.76,0]);canopy.scale.set(.73,.45,.30);
     add(new THREE.BoxGeometry(1.2,.06,.46),dark,[1.85,.72,0]);
@@ -129,7 +135,14 @@ export function createModernAircraft(type) {
     }
     root.userData.jetExhausts = [[-4.56,.53,-.35,.3],[-4.56,.53,.35,.3]];
   }
-  root.userData.aircraftVersion=transport?1:2;root.userData.role=transport?'高翼运输机':'鸭翼双垂尾制空机';return mergeParts(root);
+  root.userData.aircraftVersion=transport?1:2;root.userData.role=transport?'高翼运输机':'鸭翼双垂尾制空机';
+  mergeParts(root);
+  if (freight) {
+    const geometry=root.children.find(m=>m.material===shell).geometry;
+    geometry.setAttribute('uv1',geometry.attributes.uv);
+    shell.map=cargoPaint();
+  }
+  return root;
 }
 
 // 对地机与电子战机使用不同的翼形、座舱和任务舱；均为游戏原创简化外形。

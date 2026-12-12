@@ -24,3 +24,18 @@ test('地面、舰艇与飞机按体积取景，地形遮挡时抬高镜头',()=
   const flat=fieldEye(0,0,10,Math.PI/2,100,()=>0);
   assert.equal(flat.x,100);assert.ok(Math.abs(flat.y-67)<1e-8);
 });
+
+test('雪岭货机在首班航线上提前越峰，平地按普通巡航高度取景',async()=>{
+  const {snowToSeaMap,cargoOverRidge,snowElevation}=await import('../src/snow-to-sea.js');
+  const map=snowToSeaMap();
+  for(let y=180;y<1200;y+=8){
+    const x=1143-y*.15;
+    const h=cargoOverRidge(map,x,y,Math.max(0,snowElevation(map,x,y))+156);
+    for(let i=0;i<16;i++){
+      const a=i*Math.PI/8;
+      const floor=snowElevation(map,x+80*Math.cos(a),y+80*Math.sin(a));
+      assert.ok(h-50>floor+24, `机翼遮挡，位置 ${x},${y}`);
+    }
+  }
+  assert.equal(cargoOverRidge(map,800,1320,165),165);
+});

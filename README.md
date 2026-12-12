@@ -1,8 +1,8 @@
 # 大国崛起 · 山海防线
 
-原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页 **4.0.0「雪岭远征」** 在同一张雪岭、河谷、湿地与海湾大地图上提供三段连续战役，保留部队、资源、损伤与占领结果；加入两栖登陆舰、五阵营作战方向、编队集结推进与随队补给调度。经济依靠空运、海运卸货及油井资源点争夺，模型、地形与环境继续按程序规则生成。
+原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页与免安装版 **5.0.0「潮汐接力」** 在雪岭入海加入 3 对 3 单机运输赛。与两名电脑队友共享比分，交替调度海运与空运。随队镜头可以追随转向，按 F8 保存无界面实机画面。三段雪岭战役、历史战区与联机入口继续保留。
 
-**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [2.0 发行页](https://github.com/chencheng666/great-powers-rts/releases/tag/v2.0.0) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
+**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [5.0 更新说明](docs/releases/v5.0.0.md) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
 
 ![深蓝生命线舰队与岛礁实机](docs/releases/v2.0.0-images/deepblue-command.png)
 

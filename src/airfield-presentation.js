@@ -1,6 +1,6 @@
 import { UNITS } from './data.js';
 import * as THREE from 'three';
-import { mergeParts } from './model-craft.js';
+import { craftedMaterial, mergeParts } from './model-craft.js';
 import { runwayAircraft, AIRFIELD_LAYOUT, onAirfieldPavement } from './airfield-rules.js';
 import { aircraftGroundFactor } from './model-scale.js';
 
@@ -76,32 +76,46 @@ export function fixedWingHeight(game, entity, entry, groundHeight, cruiseHeight,
 export function refineAirfieldRunway(model) {
   if (model.userData.runwayVersion) return model;
   const runway = new THREE.Group(); runway.name = '固定翼跑道';
-  const pavement = new THREE.MeshStandardMaterial({ name: '跑道沥青', color: '#303b40', roughness: .96 });
-  const apron = new THREE.MeshStandardMaterial({ name: '机坪混凝土', color: '#636c67', roughness: .96 });
+  const pavement = craftedMaterial('跑道沥青', '#454e51', 'runway', .95, .02);
+  const apron = craftedMaterial('机坪混凝土', '#89918a', 'concrete', .97, .01);
   const white = new THREE.MeshStandardMaterial({ name: '跑道标线', color: '#e2e7df', roughness: .85 });
   const yellow = new THREE.MeshStandardMaterial({ name: '滑行引导线', color: '#d8bb62', roughness: .85 });
   const light = new THREE.MeshStandardMaterial({ name: '跑道边灯', color: '#9cd8eb', emissive: '#9cd8eb', emissiveIntensity: .5 });
   const part = (material, size, position, angle = 0) => {
     const density = material === apron ? 1 : 2;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size, Math.max(1, Math.ceil(size[0] * density)), 1, Math.max(1, Math.ceil(size[2] * density))), material); mesh.position.set(...position); mesh.rotation.y = angle;
+    if (material === apron) {
+      // 同一块机坪不论切成几片，伸缩缝都在同一坐标系中对齐。
+      const { uv, position: p } = mesh.geometry.attributes;
+      for (let i = 0; i < p.count; i++) uv.setXY(i, (position[0] + p.getX(i)) / 6, (position[2] + p.getZ(i)) / 6);
+    }
     mesh.receiveShadow = true; runway.add(mesh);
   };
   // 延长独立跑道，六个机位和滑行连接仍使用原有调度坐标。
   part(pavement, [25.2, .05, 2.4], [0, .035, 2.1]);
-  part(apron, [14.4, .05, 9.4], [0, .035, 8.9]);
-  part(apron, [14.4, .05, 1.1], [0, .035, 3.7]);
-  part(apron, [9.4, .05, 5.6], [0, .035, -1.7]);
+  // 沥青与机坪仅共边，避免近景出现同高度的两层表面闪烁。
+  part(apron, [14.4, .05, 10.3], [0, .035, 8.45]);
+  part(apron, [9.4, .05, 5.4], [0, .035, -1.8]);
   for (const side of [-1, 1]) {
     const x = side * 9.8;
-    part(apron, [5.4, .05, 9.2], [x, .035, 6.7]);
+    part(apron, [5.3, .05, 8], [side * 9.85, .035, 7.3]);
     part(yellow, [.065, .008, 6.6], [x, .069, 5.53]);
     part(yellow, [3.9, .008, .11], [x, .069, 8.7]);
   }
-  for (const x of [-5.625, 0, 5.625]) for (const z of [7.05, 12.4]) {
+  // 按调度槽位标 1–6 号，笔画与既有标线一起合批，不依赖字体或额外贴图。
+  const strokes = ['bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg'];
+  for (let slot = 0; slot < strokes.length; slot++) {
+    const x = (slot % 3 - 1) * 5.625, z = slot < 3 ? 7.05 : 12.4;
+    for (const key of strokes[slot]) {
+      const flat = 'adg'.includes(key);
+      const dx = flat ? 0 : 'bc'.includes(key) ? .145 : -.145;
+      const dz = flat ? key === 'g' ? 0 : key === 'a' ? -.26 : .26 : 'bf'.includes(key) ? -.13 : .13;
+      part(white, flat ? [.24,.008,.049] : [.05,.008,.21], [x + .82 + dx,.069,z - 1.75 + dz]);
+    }
     const angle=Math.PI/4,c=Math.cos(angle),sn=Math.sin(angle);
     const mark=(lx,lz,size)=>part(yellow,size,[x+lx*c-lz*sn,.068,z+lx*sn+lz*c],-angle);
-    for(const side of [-1,1])mark(0,side*.95,[2.8,.008,.045]);
-    mark(.95,0,[.045,.008,1.9]);mark(-.6,0,[1.9,.008,.045]);
+    for(const side of [-1,1])mark(-.265,side*.89,[2.01,.008,.055]);
+    mark(.74,0,[.055,.008,1.78]);mark(-.6,0,[1.9,.008,.055]);
   }
   for (const z of [1.04, 3.16]) part(white, [24.4, .008, .045], [0, .068, z]);
   for (let x = -10.8; x <= 10.8; x += 1.35) part(white, [.65, .008, .07], [x, .069, 2.1]);

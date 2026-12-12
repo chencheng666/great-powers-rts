@@ -51,12 +51,29 @@ export function createPersonnel(type, { distant = false } = {}) {
     const m = mesh(parent, geometry, mat, a.clone().add(b).multiplyScalar(.5).toArray());
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize()); return m;
   };
-  mesh(group, bodyLoft([[.88,.12,.16],[1.03,.145,.18],[1.18,.145,.19],[1.35,.15,.22],[1.45,.12,.24],[1.51,.075,.13]], distant ? 8 : 20), fabric, [0,0,0]);
+  // 肩、肘、袖口的截面各不相同，弯臂时袖口贴住手腕，避免圆柱关节断开。
+  const sleeve = (parent, from, to, forearm) => {
+    if (distant) return limb(parent, fabric, from, to, forearm ? .055 : .066);
+    const start = new THREE.Vector3(...from), dir = new THREE.Vector3(...to).sub(start);
+    const profile = forearm
+      ? [[-.04,.053],[.12,.062],[.27,.057],[.33,.067],[.41,.059],[.74,.049],[.82,.055],[.87,.039],[.99,.037]]
+      : [[-.025,.071],[.18,.076],[.52,.066],[.65,.073],[.71,.066],[.89,.068],[1.04,.053]];
+    const length = dir.length();
+    const shape = bodyLoft(profile.map(([t, r]) => [t * length, r, r * .95]), 10);
+    const part = mesh(parent, shape, fabric, from);
+    part.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize());
+    if (forearm) sphere(parent, fabric, from, .059);
+  };
+  const torso = distant
+    ? [[.88,.12,.16],[1.03,.145,.18],[1.35,.15,.22],[1.45,.12,.235],[1.51,.075,.13]]
+    : [[.88,.12,.16],[.98,.133,.173],[1.015,.152,.186],[1.05,.146,.18],[1.1,.143,.176],
+      [1.16,.14,.182],[1.30,.154,.214],[1.385,.148,.224],[1.435,.129,.235],[1.488,.097,.189],[1.515,.08,.115]];
+  mesh(group, bodyLoft(torso, distant ? 8 : 20), fabric, [0,0,0]);
   sphere(group, fabric, [-.015,.92,0], .15, [.8,.8,1.12]);
   box(group, dark, [0,.94,0], [.265,.055,.34]);
   box(group, spy || engineer ? steel : dark, [.145,.94,0], [.03,.035,.045]);
   if (type === 'rifle') {
-    const cloth = craftedMaterial('深灰布面罩', '#515759', 'fabric', .98, 0);
+    const cloth = craftedMaterial('深灰布面罩', '#485454', 'fabric', .98, 0);
     const lens = new THREE.MeshStandardMaterial({name:'烟黑护目镜',color:'#222c30',roughness:.18,metalness:.27});
     // 从衣领一直收进头盔内沿，替换被遮住的脸，转头或换远景时都不会露出原五官。
     const profile = [
@@ -75,6 +92,12 @@ export function createPersonnel(type, { distant = false } = {}) {
     mesh(group, helmetLens, lens, [0, 1.847, 0]);
     mesh(group, bodyLoft([[1.831,.133,.146],[1.852,.132,.144]], distant ? 8 : 16), dark, [0,0,0]);
     if (!distant) {
+      // 颈部压褶与包边共用同一块面料，面罩始终收进衣领。
+      mesh(group, bodyLoft([[1.485,.101,.119],[1.516,.112,.125],[1.53,.094,.114],[1.549,.109,.121],[1.57,.093,.102],[1.593,.09,.096]],16), cloth,[0,0,0]);
+      for (const side of [-1,1]) {
+        limb(group, dark, [.139,1.719,side*.037], [.086,1.656,side*.079], .003);
+        limb(group, dark, [.086,1.656,side*.079], [.037,1.643,side*.094], .003);
+      }
       const mount = [.004, 1.744, .141];
       const bend = [.088, 1.69, .144];
       const tip = [.135, 1.677, .068];
@@ -84,31 +107,49 @@ export function createPersonnel(type, { distant = false } = {}) {
       sphere(group, dark, tip, .024, [.78, .83, 1.28]);
     }
   } else {
-    limb(group, skin, [0,1.51,0], [0,1.65,0], .058);
-    sphere(group, skin, [.015,1.745,0], .126, [.86,1.11,.85]);
-    sphere(group, skin, [.082,1.675,0], .056, [.6,.55,1]);
-    sphere(group, skin, [.13,1.724,0], .026, [1,.85,.65]);
+    mesh(group, bodyLoft([[1.475,.075,.081],[1.555,.066,.069],[1.638,.066,.068,.014]], distant ? 7 : 14),skin,[0,0,0]);
+    if (!distant) mesh(group, bodyLoft([[1.48,.099,.134],[1.522,.093,.116],[1.544,.084,.088],[1.545,.06,.063]],14),fabric,[0,0,0]);
+    if (distant) sphere(group, skin, [.015,1.745,0], .126, [.86,1.11,.85]);
+    else {
+      mesh(group, bodyLoft([[1.61,.044,.045,.044],[1.628,.064,.061,.045],[1.656,.081,.078,.033],
+        [1.71,.105,.094,.015],[1.741,.114,.103,.012],[1.761,.108,.103,.01],
+        [1.783,.112,.101,.009],[1.816,.104,.091],[1.865,.069,.068],[1.88,.025,.024]],18), skin,[0,0,0]);
+      sphere(group, skin, [.124,1.726,0], .022, [.95,1.14,.65]);
+      box(group, dark,[.116,1.678,0],[.005,.003,.043]);
+    }
     for (const side of [-1,1]) {
       sphere(group, skin, [.003,1.725,side*.11], .026, [.65,1,.55]);
       if (!spy) {
-        sphere(group, dark, [.117,1.762,side*.043], .012, [.35,.6,1]);
-        box(group, dark, [.116,1.786,side*.044], [.012,.008,.034], [side*.1,0,0]);
+        sphere(group, dark, [.109,1.753,side*.043], .012, [.35,.6,1]);
+        box(group, dark, [.111,1.767,side*.044], [.012,.007,.034], [side*.1,side*.34,0]);
       }
     }
   }
   for (const side of [-1,1]) {
     const leg = new THREE.Group(); leg.name = side < 0 ? 'leg_left' : 'leg_right'; leg.position.set(-.01,.91,side*.105); root.add(leg);
-    mesh(leg, bodyLoft([[-.44,.067,.075],[-.36,.079,.08],[-.32,.073,.078],[-.27,.086,.086],[-.10,.095,.089],[0,.09,.085]], distant ? 8 : 14), fabric, [0,0,0]);
+    const upper = distant ? [[-.44,.068,.075],[-.24,.086,.086],[0,.09,.085]] :
+      [[-.44,.067,.075],[-.36,.079,.08],[-.32,.073,.078],[-.29,.088,.085],[-.25,.085,.086],[-.10,.099,.09],[0,.09,.085]];
+    mesh(leg, bodyLoft(upper, distant ? 7 : 14), fabric, [0,0,0]);
     const knee = new THREE.Group(); knee.name = side < 0 ? 'knee_left' : 'knee_right'; knee.position.y = -.43; leg.add(knee);
-    mesh(knee, bodyLoft([[-.36,.045,.055],[-.30,.059,.064],[-.26,.05,.056],[-.22,.066,.066],[-.10,.072,.068],[.035,.065,.075]], distant ? 8 : 14), fabric, [0,0,0]);
-    box(knee, dark, [.033,-.375,0], [.205,.12,.138]);
-    box(knee, dark, [.033,-.437,0], [.21,.02,.142]);
-    for (const x of [-.025,.015,.055,.085]) box(knee, dark, [x,-.45,0], [.015,.011,.14]);
+    const lower = distant ? [[-.36,.052,.055],[-.15,.073,.069],[.035,.065,.075]] :
+      [[-.371,.049,.055],[-.30,.061,.064],[-.264,.053,.056],[-.24,.067,.066],[-.22,.061,.066],[-.14,.077,.069,-.008],[-.07,.071,.07],[.035,.065,.075]];
+    mesh(knee, bodyLoft(lower, distant ? 7 : 14), fabric, [0,0,0]);
+    if (distant) box(knee, dark, [.026,-.376,0], [.18,.117,.134]);
+    else {
+      sphere(knee, fabric, [0,0,0], .068, [1,1,1.06]);
+      const ankle = new THREE.Group(); ankle.name = side < 0 ? 'ankle_left' : 'ankle_right';
+      ankle.position.y = -.375; knee.add(ankle);
+      mesh(ankle, bodyLoft([[-.064,.111,.064,.039],[-.025,.11,.065,.038],[.002,.097,.064,.03],
+        [.038,.068,.064,.003],[.082,.07,.073],[.09,.073,.075],[.094,.052,.052]],12), dark,[0,0,0]);
+      box(ankle, dark, [.039,-.062,0], [.224,.023,.132]);
+      for (const x of [-.056,-.021,.027,.055,.083,.112,.136]) box(ankle, dark,[x,-.075,0],[.017,.011,.127]);
+    }
     if (!spy) {
-      sphere(knee, type === 'rifle' ? dark : armor, [.071,.0,0], .071, [.37,1.15,.88]);
+      const pad = type === 'rifle' ? fabric : armor;
+      sphere(knee, pad, [.056,.0,0], .071, [.5,1.11,.86]);
       box(leg, fabric, [-.01,-.16,side*.075], [.10,.15,.025]);
       if (!distant) {
-        box(knee, dark, [.079,-.045,0], [.009,.015,.10]);
+        box(knee, pad, [.079,-.045,0], [.009,.015,.10]);
         box(leg, fabric, [-.01,-.11,side*.092], [.10,.023,.008]);
       }
     }
@@ -116,14 +157,14 @@ export function createPersonnel(type, { distant = false } = {}) {
   // 步枪手的前臂与手腕围绕枪托、握把和护木布置，避免武器悬空。
   for (const side of [-1,1]) {
     const arm = spy || engineer ? group : weaponPose;
-    const shoulder = [-.005,1.435,side*.245];
-    const elbow = spy || engineer ? [.005,1.19,side*.27] : side < 0 ? [.15,1.245,-.285] : [-.025,1.17,.25];
+    const shoulder = [-.005,1.425,side*.235];
+    const elbow = spy || engineer ? [-.04,1.19,side*.271] : side < 0 ? [.15,1.245,-.285] : [-.025,1.17,.25];
     const hand = spy || engineer ? [.035,.97,side*.27] : side < 0 ? [.39,1.25,-.075] : [.16,1.225,.035];
     sphere(arm, fabric, shoulder, .078, [.88,.9,1]);
-    limb(arm, fabric, shoulder, elbow, .066); limb(arm, fabric, elbow, hand, .055);
+    sleeve(arm, shoulder, elbow, false); sleeve(arm, elbow, hand, true);
     sphere(arm, spy ? skin : dark, hand, .049, [.85,.8,1]);
     if (!spy) {
-      box(group, team, [.02,1.405,side*.32], [.075,.105,.009]);
+      box(group, team, [.012,1.399,side*.308], [.075,.097,.009]);
       box(group, armor, [-.002,1.30,side*.287], [.07,.09,.028]);
     }
   }
@@ -197,7 +238,7 @@ export function createPersonnel(type, { distant = false } = {}) {
       limb(weaponPose, dark, [-.01,1.26,.03], [.36,1.10,.03], .006);
     }
   }
-  root.userData.detailVersion = 4;
+  root.userData.detailVersion = 5;
   root.userData.personnelRole = type;
   if(distant){
     const removed=[];

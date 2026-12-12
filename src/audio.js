@@ -19,7 +19,7 @@ export class GameAudio {
     this.active = false; this.paused = false; this.hidden = false; this.scene = null; this.session = 0; this.music = null; this.musicRequest = 0;
     this.voiceQueue = []; this.currentVoice = null; this.cooldowns = new Map(); this.variants = new Map(); this.lastSpeech = 0;
     this.celebrationNodes = new Set();
-    this.movement = new MovementSounds(); this.listener = null;
+    this.movement = new MovementSounds(); this.movementTime = 0; this.listener = null;
     this.nuclearWarning = false; this.nuclearAlarm = null;
   }
 
@@ -106,6 +106,7 @@ export class GameAudio {
 
   stopBattle() {
     this.soundEffects?.stop(); this.snowAmbience?.stop(); this.movement.reset();
+    this.movementTime = 0; this.musicPollGame = null; this.musicPollTrack = null; this.listener = null;
     this.session++; this.active = false; this.paused = false; this.scene = null;
     this.nuclearWarning = false; this.nuclearAlarm?.setActive(false);
     for (const node of this.celebrationNodes) node.stop();
@@ -264,8 +265,10 @@ export class GameAudio {
 
   syncBattle(game, listener, dt) {
     this.listener = listener;
-    this.snowAmbience?.update(game,listener,this.active&&!this.paused&&!this.hidden&&game.running&&!this.settings.muted&&this.settings.master>0&&this.settings.effects>0);
-    if(this.music instanceof AdaptiveBattleMusic){
+    const audible = this.active && !this.paused && !this.hidden && game.running &&
+      !this.settings.muted && this.settings.master > 0 && this.settings.effects > 0;
+    this.snowAmbience?.update(game, listener, audible);
+    if(this.music instanceof AdaptiveBattleMusic && !this.hidden && !this.settings.muted && this.settings.master && this.settings.music){
       // 交火强度按模拟时钟抽样，混音交给音频时钟，不跟随渲染帧数反复写入。
       const now=this.context.currentTime;
       if(this.musicPollGame!==game||this.musicPollTrack!==this.music||now>=(this.musicPollAt??0)){
@@ -274,10 +277,17 @@ export class GameAudio {
       }
     }
     if(this.reverbMap!==game.map){this.soundEffects?.reverb?.setTerrain(game.map);this.reverbMap=game.map;}
-    if (!this.active || this.paused || !game.running || this.settings.muted || !this.settings.master || !this.settings.effects) {
-      this.soundEffects?.syncMovement([]); this.movement.reset(); return;
+    if (!audible) {
+      if (this.soundEffects?.loops.size) this.soundEffects.syncMovement([]);
+      if (this.movement.positions.size) this.movement.reset();
+      this.movementTime = 0;
+      return;
     }
-    this.soundEffects?.syncMovement(this.movement.sample(game, listener, dt));
+    // 环境与移动声的平滑都由音频节点完成；只按 20 Hz 更新位置，瞬态声音仍即时触发。
+    this.movementTime += dt;
+    if (this.movementTime < .05) return;
+    this.soundEffects?.syncMovement(this.movement.sample(game, listener, this.movementTime));
+    this.movementTime = 0;
     for (const transition of this.movement.drainTransitions()) this.soundEffects?.play(transition.style, { ...soundPosition(transition.point, listener), owner: transition.owner, phase: 'movement' });
   }
 

@@ -75,14 +75,27 @@ export function synthesizeMovement(kind, sampleRate = 44100) {
   const [frequency, bass, hiss, pulse] = LOOP_PROFILES[kind];
   const length = Math.round(sampleRate * 2), data = new Float32Array(length);
   let seed = 721, low = 0, body = 0;
+  const lowRate = 1 - Math.exp(-2 * Math.PI * 220 / sampleRate);
+  const bodyRate = 1 - Math.exp(-2 * Math.PI * 1600 / sampleRate);
+  const stride = [.03, .36, .708, 1.035, 1.378, 1.694];
+  let step = 0;
   for (let i = 0; i < length; i++) {
     seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
     const noise = (seed >>> 0) / 2147483648 - 1, t = i / sampleRate;
-    low += (noise - low) * (1 - Math.exp(-2 * Math.PI * 220 / sampleRate));
-    body += (noise - body) * (1 - Math.exp(-2 * Math.PI * 1600 / sampleRate));
+    low += (noise - low) * lowRate;
+    body += (noise - body) * bodyRate;
     const sin = hz => Math.sin(2 * Math.PI * hz * t);
     let value;
-    if (kind === 'jet') {
+    if (kind === 'footsteps') {
+      // 落跟的低频冲击、前掌压地和松散地面的摩擦依次发生，左右脚力度略有不同。
+      if (step + 1 < stride.length && t >= stride[step + 1]) step++;
+      const age = Math.max(0, t - stride[step]);
+      const heel = Math.min(1, age * 210) * Math.exp(-age * 33);
+      const toe = Math.max(0, age - .068);
+      const grit = Math.min(1, toe * 95) * Math.exp(-toe * 25);
+      value = ((low * 2.4 + .44 * Math.sin(age * (step % 2 ? 610 : 565))) * heel +
+        ((body - low) * 1.26 + noise * .24) * (heel * .49 + grit)) * (step % 2 ? .83 : 1);
+    } else if (kind === 'jet') {
       // 宽带气流为主，弱化固定音调与规律抖动。
       value = (body * .65 + (noise - low) * .11 + low * .75 + sin(95) * .035 + sin(190) * .015) * (.9 + .1 * sin(.5));
     } else if (kind === 'submerged') {
@@ -92,10 +105,10 @@ export function synthesizeMovement(kind, sampleRate = 44100) {
     } else if (kind === 'ship') {
       value = (sin(48) * .13 + sin(96) * .065 + low * .8 + body * .13) * (.9 + .1 * sin(4));
     } else {
-      const modulation = kind === 'footsteps' ? Math.exp(-((t * pulse) % 1) * 13) : .65 + .35 * sin(pulse);
+      const modulation = .65 + .35 * sin(pulse);
       value = (sin(frequency) * bass + low * 3 * hiss + noise * hiss * .2) * modulation;
     }
-    const level = kind === 'jet' ? .14 : ['ship', 'submerged'].includes(kind) ? .13 : ['tracks', 'wheels', 'rotor'].includes(kind) ? .09 : .065;
+    const level = kind === 'footsteps' ? .16 : kind === 'jet' ? .14 : ['ship', 'submerged'].includes(kind) ? .13 : ['tracks', 'wheels', 'rotor'].includes(kind) ? .09 : .065;
     data[i] = Math.tanh(value * level);
   }
   // 两秒缓存首尾平滑，长时间循环不在边界产生点击。
@@ -147,7 +160,7 @@ export class SoundEffects {
   loopBuffer(kind) {
     const key = `loop:${kind}`;
     if (this.buffers.has(key)) return this.buffers.get(key);
-    const rate = this.context.sampleRate, data = synthesizeMovement(kind, rate);
+    const rate = Math.min(this.context.sampleRate, 24000), data = synthesizeMovement(kind, rate);
     const buffer = this.context.createBuffer(1, data.length, rate); buffer.getChannelData(0).set(data);
     this.buffers.set(key, buffer); return buffer;
   }
@@ -166,7 +179,9 @@ export class SoundEffects {
         loop = { source, gain, pan, stop: () => { gain.gain.cancelScheduledValues(this.context.currentTime); gain.gain.setTargetAtTime(0, this.context.currentTime, .025); source.stop(this.context.currentTime + .12); } };
         this.loops.set(group.kind, loop);
       }
-      loop.gain.gain.setTargetAtTime(group.level, now, .08); loop.pan.pan.setTargetAtTime(group.pan, now, .08);
+      loop.gain.gain.setTargetAtTime(group.level, now, .08);
+      loop.pan.pan.setTargetAtTime(group.pan, now, .08);
+      loop.source.playbackRate.setTargetAtTime(group.rate ?? 1, now, .14);
     }
   }
   stop() {

@@ -1,131 +1,279 @@
-"""用CC0管弦乐采样与确定性原创乐谱，离线合成探索/交战两套同步配器。"""
+"""5.0《山海进行曲》：按同一份原创总谱，用仓内 CC0 采样生成两套同步配器。"""
 from pathlib import Path
-import json
 import hashlib
+import json
 import math
 import re
+import shutil
 import subprocess
 import sys
+
 import numpy as np
 import soundfile as sf
-from scipy.signal import resample_poly, butter, sosfilt, fftconvolve
+from scipy.signal import butter, fftconvolve, resample_poly, sosfilt
 
-ROOT=Path(__file__).resolve().parent.parent
-SOURCE=ROOT/'assets/third-party/vsco2-selected'
-OUT=ROOT/'releases/music-mountain-sea-20261114';OUT.mkdir(parents=True,exist_ok=True)
-RATE=44100;BPM=116;BEAT=60/BPM;BARS=56;SECONDS=BARS*4*BEAT
-rng=np.random.default_rng(20261114)
-manifest=json.loads((SOURCE/'source.json').read_text())
-samples={}
-notes={'C':0,'D':2,'E':4,'F':5,'G':7,'A':9,'B':11}
-for f in manifest['files']:
-    path=SOURCE/f['file'];assert hashlib.sha256(path.read_bytes()).hexdigest()==f['sha256']
-    a,rate=sf.read(path,dtype='float32',always_2d=True);a=a.mean(axis=1)
-    if rate!=RATE:a=resample_poly(a,RATE//math.gcd(rate,RATE),rate//math.gcd(rate,RATE))
-    a=sosfilt(butter(2,35,fs=RATE,btype='highpass',output='sos'),a).astype(np.float32)
-    peak=float(np.max(np.abs(a)));assert peak>0
-    active=np.flatnonzero(np.abs(a)>peak*.006)
-    a=a[max(0,int(active[0])-int(RATE*.008)):]/peak
-    if f['pitchName']:
-        key,octave=re.fullmatch(r'([A-G])([0-9])',f['pitchName']).groups()
-        # 原库采用C3=MIDI60的标记；不把强二次谐波误认为基音。
-        f['midi']=(int(octave)+2)*12+notes[key]
-    samples.setdefault(f['family'],[]).append((f.get('midi'),a))
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / 'assets/third-party/vsco2-selected'
+OUT = ROOT / 'releases/music-mountain-sea-v5'
+RATE, BPM = 44100, 116
+BEAT = 60 / BPM
+MANIFEST = json.loads((SOURCE / 'source.json').read_text())
+NOTES = dict(C=0, D=2, E=4, F=5, G=7, A=9, B=11)
 
-# 每个音符记录相同的起音时刻和时值，两个成品可按相位切换。
-events=[]
-def note(family,pitch,beat,duration,velocity=.7,pan=0,combat=1):
-    if beat<0 or beat>=BARS*4:return
-    jitter=float(rng.uniform(-.009,.009))
-    events.append(dict(family=family,pitch=pitch,at=max(0,beat*BEAT+jitter),duration=duration*BEAT,velocity=velocity*float(rng.uniform(.94,1.04)),pan=pan,combat=combat))
-chords=[[38,50,53,57],[34,46,50,53],[41,53,57,60],[36,48,52,55],[43,55,58,62],[33,45,49,52],[38,50,53,57],[33,45,49,52]]
-phrases=[[(62,0,1.5),(65,1.5,.5),(69,2,1),(67,3,1),(65,4,2),(64,6,1),(62,7,1)],[(69,0,2),(72,2,1),(74,3,1),(72,4,1.5),(69,5.5,.5),(67,6,2)],[(65,0,1),(67,1,1),(69,2,1.5),(74,3.5,.5),(77,4,2),(76,6,1),(74,7,1)],[(72,0,1.5),(69,1.5,.5),(67,2,1),(65,3,1),(64,4,2),(62,6,2)]]
-for bar in range(BARS):
-    start=bar*4;chord=chords[(bar//2)%8];bridge=24<=bar<32;intro=bar<4;final=bar>=48
-    energy=.44 if intro else .48 if bridge else .78 if bar>=32 else .64
-    # 弦乐八分音符有重弱与留白，低弦在强拍推动和声。
-    for step in range(8):
-        if bridge and step%2:continue
-        pitch=chord[1+[0,2,1,2,0,1,2,1][step]%3]+12
-        note('violin-short',pitch,start+step*.5,.34,energy*(1 if step%4==0 else .72),-.35,.8)
-    for at in [0,2]:
-        note('cello-short',chord[0],start+at,.85,energy*.95,.22,.8)
-        note('cello-long',chord[0],start+at,1.8,energy*.52,.16,.72)
-    if bar%2==0:
-        for p in chord[1:]:note('horn',p,start,7.35,energy*.42,-.1,.85)
-    # 大乐句留出呼吸，不让所有声部一直满响。
-    if not intro and bar%2==0 and not bridge:
-        for p,at,dur in phrases[((bar-4)//2)%4]:
-            note('trumpet',p,start+at,dur*.88,energy*.82,-.13,1)
-            note('horn',p-12,start+at,dur*.93,energy*.55,.12,1.1)
-            if bar>=32:note('violin-long',p+12,start+at,dur*.95,energy*.37,-.28,.75)
-    elif intro and bar%2==0:
-        for p,at,dur in [(50,0,2),(57,2,1),(62,3,1),(65,4,3)]:note('horn',p,start+at,dur*.91,.54,-.1,.9)
-    elif bridge:
-        for p in chord[1:]:note('violin-long',p+12,start,3.8,.32,-.3,.65)
-    for at in [0,2]:
-        note('bass-drum',36,start+at,.7,energy*.72,0,1.2)
-        note('timpani',None,start+at,2.2,energy*.38,.2,1)
-    if not intro and not bridge:
-        for step in range(8):note('snare',38,start+step*.5,.24,energy*(.63 if step%4==2 else .3),.1,1.3)
-    if bar%8==7:
-        for step in range(8):note('snare',38,start+3+step*.125,.12,.22+step*.035,.12,1.5)
-    if bar in [4,16,32,40,48]:note('cymbal',None,start,4,.42,.1,1.2)
-    if final and bar%2==0:
-        for p in [62,65,69]:note('violin-long',p+12,start,6.9,.28,-.3,.8)
+# 低音、内声部和顶音分开排列。转位让低音线步进，属和弦的升 C 只用于回到 D 小调。
+CHORDS = {
+    'Dm': (38, 50, 53, 57), 'Bb': (34, 50, 53, 58), 'F': (41, 48, 53, 57),
+    'C': (36, 48, 52, 55), 'Gm': (43, 50, 55, 58), 'A': (33, 49, 52, 57),
+    'F/A': (45, 48, 53, 57), 'Dm/A': (45, 50, 53, 57), 'C/E': (40, 48, 52, 55),
+    'Am': (45, 48, 52, 57), 'Asus': (33, 50, 52, 57),
+}
+# 每小节以 MIDI 音高、时值记谱，0 为换气。保留原曲 D-F-A-G 的开头，让它依次由不同声部回答。
+THEMES = {
+    '岸': ('Dm Bb F C Gm Dm/A Asus A', [
+        [(62, 1.5), (65, .5), (69, 1), (67, 1)], [(65, 2), (62, 1.5), (0, .5)],
+        [(60, 1), (65, 1), (69, 1.5), (72, .5)], [(67, 2.5), (64, 1), (0, .5)],
+        [(62, 1), (67, .5), (69, .5), (70, 2)], [(69, 1.5), (65, .5), (62, 2)],
+        [(64, 2), (62, 2)], [(61, 2), (0, 1), (57, 1)],
+    ]),
+    '潮': ('F C/E Dm Bb Gm F/A Bb C', [
+        [(69, 2.5), (67, .5), (65, 1)], [(67, 1), (72, 1.5), (67, .5), (64, 1)],
+        [(65, 1.5), (69, .5), (74, 2)], [(72, 1), (70, 1), (65, 1), (0, 1)],
+        [(67, 1), (70, 1), (74, 2)], [(72, 1.5), (69, .5), (65, 2)],
+        [(62, 1.5), (65, .5), (70, 1), (69, 1)], [(67, 2.5), (0, .5), (64, 1)],
+    ]),
+    '谷': ('Gm Dm F C Am Bb Gm A', [
+        [(0, 1), (62, 1), (67, 2)], [(65, 3), (0, 1)],
+        [(60, 2), (65, 1), (69, 1)], [(67, 3), (0, 1)],
+        [(64, 1), (69, 1), (72, 2)], [(70, 1.5), (65, .5), (62, 2)],
+        [(58, 1.5), (62, .5), (67, 2)], [(64, 2), (61, 1), (0, 1)],
+    ]),
+    '峰': ('Dm F/A Bb C Dm Gm A Dm', [
+        [(62, 1.5), (65, .5), (69, 1), (74, 1)], [(72, 2), (69, 1), (0, 1)],
+        [(70, 1.5), (74, .5), (77, 2)], [(76, 1), (72, 2), (67, 1)],
+        [(69, 1), (74, 2), (69, 1)], [(70, 1.5), (67, .5), (62, 1), (0, 1)],
+        [(64, 1), (69, 1), (61, 2)], [(62, 3), (0, 1)],
+    ]),
+}
+# 每个八小节有主奏、力度、织体。中段留白，让长局里的耳朵有休息的时间。
+SECTIONS = [
+    ('岸', 'horn', .72, 0), ('潮', 'violin-long', .78, 1),
+    ('谷', 'cello-long', .66, 0), ('岸', 'violin-long', .86, 2),
+    ('峰', 'trumpet', .91, 2), ('谷', 'horn', .59, 0),
+    ('潮', 'cello-long', .71, 1), ('岸', 'horn', .84, 1),
+    ('谷', 'violin-long', .78, 2), ('潮', 'violin-long', .91, 2),
+    ('峰', 'trumpet', 1, 3), ('岸', 'cello-long', .62, 0),
+]
+BARS = len(SECTIONS) * 8
+SECONDS = BARS * 4 * BEAT
+FRAMES = round(SECONDS * RATE)
 
-cache={}
-def voice(e,index):
-    group=samples[e['family']]
-    if e['pitch'] is None or group[0][0] is None:root,a=group[index%len(group)];ratio=1
-    else:root,a=min(group,key=lambda v:abs(v[0]-e['pitch']));ratio=2**((e['pitch']-root)/12)
-    key=(e['family'],root,round(ratio,7),round(e['duration'],4),index%len(group)if root is None else 0)
-    if key in cache:return cache[key]
-    count=int((e['duration']+(.38 if 'short'not in e['family'] else .1))*RATE)
-    positions=np.arange(count,dtype=np.float64)*ratio
-    result=np.interp(positions,np.arange(len(a)),a,left=0,right=0).astype(np.float32)
-    attack=min(int(RATE*.009),count);release=min(int(RATE*.22),count)
-    if 'short'not in e['family'] and e['family']not in ['snare','bass-drum','cymbal','timpani']:
-        end=min(count,int(e['duration']*RATE));release=min(int(RATE*.3),count-end);result[end:end+release]*=np.linspace(1,0,release);result[end+release:]=0
-    result[:attack]*=np.linspace(0,1,attack);result[-min(256,count):]*=np.linspace(1,0,min(256,count))
-    cache[key]=result;return result
 
-# 固定的短早反射与低通扩散尾音，不把所有音符泡进长混响。
-ir_len=int(RATE*1.45);t=np.arange(ir_len)/RATE;ir=rng.normal(0,1,(ir_len,2)).astype(np.float32)*np.exp(-t[:,None]*5.5)
-ir=sosfilt(butter(2,4200,fs=RATE,output='sos'),ir,axis=0);ir*=.003
-for delay,gain in [(.023,.18),(.041,.12),(.073,.08),(.113,.04)]:
-    ir[int(delay*RATE),0]+=gain;ir[int((delay+.007)*RATE),1]+=gain*.9
-reports=[]
-for mode in ['calm','battle']:
-    mix=np.zeros((int(round(SECONDS*RATE)),2),np.float32)
-    for index,e in enumerate(events):
-        a=voice(e,index);start=int(e['at']*RATE);count=min(len(a),len(mix)-start)
-        strength=e['velocity']**1.4
-        if mode=='calm':strength*=.52 if e['family']in ['trumpet','snare','bass-drum','cymbal','timpani']else .8
-        else:strength*=e['combat']
-        pan=(e['pan']+1)*math.pi/4;weights=np.array([math.cos(pan),math.sin(pan)],np.float32)
-        mix[start:start+count]+=a[:count,None]*weights*strength*.18
-    for channel in [0,1]:mix[:,channel]+=fftconvolve(mix[:,channel],ir[:,channel],mode='full')[:len(mix)]*.19
-    # 固定尾段回收至首小节，避免循环缝隙和尾音硬切。
-    fade=int(RATE*.12);mix[:fade]*=np.linspace(0,1,fade)[:,None];mix[-int(RATE*.55):]*=np.linspace(1,0,int(RATE*.55))[:,None]
-    peak=float(np.max(np.abs(mix)));mix*=min(.88/max(peak,1e-8),.145/max(float(np.sqrt(np.mean(mix.astype(np.float64)**2))),1e-8))
-    wav=OUT/(mode+'.wav');sf.write(wav,mix,RATE,subtype='PCM_24')
-    target=ROOT/'assets/audio'/('mountain-sea-'+mode+'.m4a')
-    if sys.platform=='darwin':
-        subprocess.run(['/usr/bin/afconvert',str(wav),str(target),'-f','m4af','-d','aac','-b','160000','-q','127'],check=True)
-        decoded=OUT/(mode+'-decoded.wav');subprocess.run(['/usr/bin/afconvert',str(target),str(decoded),'-f','WAVE','-d','LEF32'],check=True)
-        pcm,decoded_rate=sf.read(decoded,dtype='float32');assert decoded_rate==RATE;pcm=pcm.reshape(-1)
+def load_samples():
+    samples = {}
+    for entry in MANIFEST['files']:
+        path = SOURCE / entry['file']
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256']
+        audio, rate = sf.read(path, dtype='float32', always_2d=True)
+        audio = audio.mean(axis=1)
+        if rate != RATE:
+            divisor = math.gcd(rate, RATE)
+            audio = resample_poly(audio, RATE // divisor, rate // divisor)
+        audio = sosfilt(butter(2, 32, fs=RATE, btype='highpass', output='sos'), audio).astype('float32')
+        audio /= np.max(np.abs(audio))
+        onset = np.flatnonzero(np.abs(audio) > .006)[0]
+        audio = audio[max(0, onset - round(RATE * .006)):]
+        midi = None
+        if entry['pitchName']:
+            name, octave = re.fullmatch(r'([A-G])([0-9])', entry['pitchName']).groups()
+            # 库内采用 C3=MIDI 60。弦乐保留原始起弓，铜管按持续段均方根校准各音区。
+            midi = (int(octave) + 2) * 12 + NOTES[name]
+            rms = np.sqrt(np.mean(audio[:RATE] ** 2))
+            audio *= np.clip(.24 / rms, .52, 1.35)
+        samples.setdefault(entry['family'], []).append((midi, audio))
+    return samples
+
+
+def compose():
+    rng = np.random.default_rng(20261212)
+    events = []
+
+    def play(family, pitch, beat, duration, strength, pan, calm=1, battle=1):
+        # 两版共用同一演奏时刻。长音提前少许入弓，弱拍稍后落下，小幅偏差不影响循环长度。
+        pickup = .058 if family == 'violin-long' else .016 if family == 'horn' else 0
+        onset = beat * BEAT + rng.uniform(-.01, .01) - pickup
+        events.append(dict(family=family, pitch=pitch, at=onset, duration=duration * BEAT,
+                           velocity=strength * rng.uniform(.95, 1.04), pan=pan,
+                           calm=calm, battle=battle))
+
+    for section, (theme, lead, energy, texture) in enumerate(SECTIONS):
+        harmony, phrase = THEMES[theme]
+        for bar, chord_name in enumerate(harmony.split()):
+            start = (section * 8 + bar) * 4
+            chord = CHORDS[chord_name]
+            level = energy * [.9, .81, .94, .86, 1, .94, .87, .72][bar]
+            ending = section == len(SECTIONS) - 1 and bar >= 6
+            # 低弦支撑，向上声部在和弦变化时交换位置。
+            play('cello-long', chord[0], start, 3.86, level * .62, .18)
+            play('violin-long', chord[1] + 12, start, 3.84, level * .32, -.5, 1, .77)
+            play('violin-long', chord[2] + 12, start + .08, 3.74, level * .28, .29, 1, .72)
+            if texture or bar in (0, 4):
+                play('horn', chord[3], start, 3.45, level * .36, .34, .64, 1)
+            cursor = 0
+            for pitch, beats in phrase[bar]:
+                if pitch:
+                    weight = level * (.92 if cursor in (0, 2) else .8) * (1 if beats >= 1 else .84)
+                    shift = -12 if lead == 'cello-long' else 0
+                    # 同一旋律在探索段由圆号或弦乐主奏，交战段由小号接过高潮。
+                    play(lead, pitch + shift, start + cursor, beats * .94, weight,
+                         .12 if shift else -.16, .48 if lead == 'trumpet' else 1, .78)
+                    if lead == 'trumpet':
+                        play('violin-long', pitch, start + cursor, beats * .96, weight, -.32, .88, .5)
+                    if texture and lead != 'trumpet' and bar in (0, 2, 4, 6):
+                        play('trumpet', pitch, start + cursor, beats * .83, weight * .72, .15, 0, 1)
+                    if texture >= 2 and beats >= 1:
+                        play('horn', pitch - 12, start + cursor, beats * .92, weight * .61, .22, .27, 1)
+                cursor += beats
+            assert cursor == 4
+            if ending:
+                continue
+            # 探索段留出空间，交战段加入错位跳弓、低音应答和有轻重的鼓组。
+            for step, index in enumerate([1, 3, 2, 3, 1, 2, 3, 2]):
+                if step == 7 and bar in (3, 7):
+                    continue
+                accent = [.61, .29, .42, .48, .55, .3, .42, .31][step]
+                if texture == 0 and step % 2:
+                    continue
+                play('violin-short', chord[index] + 12, start + step * .5, .42, level * accent,
+                     -.38 if step % 2 else .31, [.12, .41, .62, .69][texture], .9)
+            for offset in ([0, 1.5, 2, 3.5] if texture >= 2 else [0, 2]):
+                play('cello-short', chord[0] + (12 if offset % 1 else 0), start + offset, .47,
+                     level * (.68 if offset % 1 == 0 else .45), .37, .32, 1)
+            if bar in (0, 4) or texture:
+                play('bass-drum', None, start, 1.65, level * .92, 0, .21, 1)
+                if bar % 2 == 0:
+                    play('timpani', None, start, 2.45, level * .53, -.32, .24, 1)
+            for offset in ([1, 2.5, 3] if texture >= 2 else [3]):
+                play('snare', None, start + offset, .6, level * (.48 if offset % 1 == 0 else .28),
+                     .19, .035, 1)
+            if bar == 7 and section in (0, 2, 3, 6, 8, 9):
+                for i in range(6):
+                    play('snare', None, start + 3.25 + i / 8, .18, .12 + .064 * i, .22, .08, 1)
+            if bar == 0 and section in (1, 3, 4, 7, 9, 10):
+                play('cymbal', None, start, 6, .62, -.18, .34, 1)
+    return events
+
+
+def voice(samples, event, index):
+    family = event['family']
+    group, pitch = samples[family], event['pitch']
+    if pitch is None:
+        _, sample = group[index % len(group)]
+        ratio = 1
     else:
-        subprocess.run(['ffmpeg','-v','error','-y','-i',str(wav),'-ar',str(RATE),'-c:a','aac','-b:a','160k',str(target)],check=True)
-        pcm=np.frombuffer(subprocess.check_output(['ffmpeg','-v','error','-i',str(target),'-f','f32le','-ac','2','-ar',str(RATE),'-']),dtype='<f4')
-    reports.append(dict(mode=mode,seconds=SECONDS,decodedFrames=len(pcm)//2,peak=float(np.max(np.abs(pcm))),rms=float(np.sqrt(np.mean(pcm.astype(np.float64)**2))),bytes=target.stat().st_size,sha256=hashlib.sha256(target.read_bytes()).hexdigest()))
-    print(reports[-1],flush=True)
-assert reports[0]['decodedFrames']==reports[1]['decodedFrames']
-assert all(r['peak']<1 and r['rms']>.025 for r in reports)
-(OUT/'score.json').write_text(json.dumps(dict(bpm=BPM,bars=BARS,seconds=SECONDS,events=events),ensure_ascii=False))
-(OUT/'report.json').write_text(json.dumps(dict(title='山海进行曲',originalScore=True,sampledPerformance=True,liveOrchestraRecording=False,source=manifest['source'],license=manifest['license'],samples=len(manifest['files']),tracks=reports),ensure_ascii=False,indent=2)+'\n')
-# 中段试听从完整成品截取，不另作听感更好的特殊混音。
-a,rate=sf.read(OUT/'battle.wav',dtype='float32');sf.write(OUT/'preview.wav',a[16*rate:51*rate],rate,subtype='PCM_24')
-preview=OUT/'山海进行曲-35秒试听.m4a'
-if sys.platform=='darwin':subprocess.run(['/usr/bin/afconvert',str(OUT/'preview.wav'),str(preview),'-f','m4af','-d','aac','-b','160000'],check=True)
-else:subprocess.run(['ffmpeg','-v','error','-y','-i',str(OUT/'preview.wav'),'-c:a','aac','-b:a','160k',str(preview)],check=True)
+        root, sample = min(group, key=lambda pair: abs(pair[0] - pitch))
+        ratio = 2 ** ((pitch - root) / 12)
+    sustained = pitch is not None and 'short' not in family
+    tail = .16 if sustained else .07
+    length = min(int((event['duration'] + tail) * RATE), int((len(sample) - 1) / ratio))
+    positions = np.arange(length) * ratio
+    base = positions.astype('int32')
+    result = (sample[base] + (sample[base + 1] - sample[base]) * (positions - base)).astype('float32')
+    attack = min(round(RATE * .006), length)
+    result[:attack] *= np.linspace(0, 1, attack)
+    if sustained:
+        # 换气前微收，长音中段渐强；短音避免完全切掉起弓以后的共鸣。
+        result *= np.interp(np.arange(length) / length, [0, .12, .54, .84, 1], [.61, .86, 1, .87, .66])
+    release = min(int(tail * RATE), length // 2)
+    result[-release:] *= np.linspace(1, 0, release) ** 2
+    return result
+
+
+def mix_score(events, samples):
+    tracks = {mode: np.zeros((FRAMES, 2), dtype='float32') for mode in ['calm', 'battle']}
+    # 事件只合成一次，分别送至两套配器。跨越循环点的早起音与释放段都写回另一端。
+    for i, event in enumerate(events):
+        signal = voice(samples, event, i)
+        angle = (event['pan'] + 1) * math.pi / 4
+        stereo = signal[:, None] * np.array([math.cos(angle), math.sin(angle)], dtype='float32')
+        stereo *= event['velocity'] ** 1.18
+        start = round(event['at'] * RATE) % FRAMES
+        split = min(FRAMES - start, len(signal))
+        for mode, mix in tracks.items():
+            gain = event[mode]
+            if gain:
+                mix[start:start + split] += stereo[:split] * gain
+                mix[:len(signal) - split] += stereo[split:] * gain
+    rng = np.random.default_rng(512)
+    t = np.arange(round(RATE * 1.75)) / RATE
+    for channel in [0, 1]:
+        ir = rng.normal(size=len(t)) * np.exp(-t * 4.7) * .003
+        ir[:round(RATE * .025)] = 0
+        ir = sosfilt(butter(2, 4500, fs=RATE, output='sos'), ir).astype('float32')
+        for delay, gain in [(.023, .18), (.041, .12), (.073, .08), (.113, .04)]:
+            ir[round((delay + .006 * channel) * RATE)] += gain
+        for mix in tracks.values():
+            room = fftconvolve(mix[:, channel], ir) * .57
+            mix[:, channel] += room[:FRAMES]
+            mix[:len(ir) - 1, channel] += room[FRAMES:]
+    # 各轨保留峰值余量，较弱的探索段不强行拉到与高潮一样响。
+    for mode, mix in tracks.items():
+        target = .105 if mode == 'calm' else .13
+        mix *= target / np.sqrt(np.mean(mix ** 2))
+        np.tanh(mix, out=mix)
+        mix *= min(1, .84 / np.max(np.abs(mix)))
+    return tracks
+
+
+def encode(source, target):
+    if sys.platform == 'darwin':
+        subprocess.run(['/usr/bin/afconvert', str(source), str(target), '-f', 'm4af', '-d', 'aac',
+                        '-b', '144000', '-q', '127'], check=True)
+    else:
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(source), '-c:a', 'aac',
+                        '-b:a', '144k', str(target)], check=True)
+
+
+def verify(mode, mix):
+    wav, target = OUT / (mode + '.wav'), OUT / ('mountain-sea-' + mode + '.m4a')
+    sf.write(wav, mix, RATE, subtype='PCM_24')
+    encode(wav, target)
+    decoded = OUT / (mode + '-decoded.wav')
+    if sys.platform == 'darwin':
+        subprocess.run(['/usr/bin/afconvert', str(target), str(decoded), '-f', 'WAVE', '-d', 'LEF32'], check=True)
+    else:
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(target), '-c:a', 'pcm_f32le', str(decoded)], check=True)
+    pcm, rate = sf.read(decoded, dtype='float32')
+    assert rate == RATE and pcm.shape[1] == 2 and abs(len(pcm) - FRAMES) < 1024
+    peak, rms = float(np.max(np.abs(pcm))), float(np.sqrt(np.mean(pcm ** 2)))
+    assert peak < .98 and .06 < rms < .16
+    return dict(mode=mode, seconds=SECONDS, decodedFrames=len(pcm), peak=peak, rms=rms,
+                bytes=target.stat().st_size, sha256=hashlib.sha256(target.read_bytes()).hexdigest())
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    events = compose()
+    tracks = mix_score(events, load_samples())
+    reports = [verify(mode, mix) for mode, mix in tracks.items()]
+    assert reports[0]['decodedFrames'] == reports[1]['decodedFrames']
+    (OUT / 'score.json').write_text(json.dumps(dict(bpm=BPM, bars=BARS, events=events)))
+    report = dict(title='山海进行曲', edition='5.0', bpm=BPM, bars=BARS, originalScore=True,
+                  sampledPerformance=True, liveOrchestraRecording=False, source=MANIFEST['source'],
+                  license=MANIFEST['license'], samples=len(MANIFEST['files']), tracks=reports)
+    result = json.dumps(report, ensure_ascii=False, indent=2) + '\n'
+    (OUT / 'report.json').write_text(result)
+    # 试听从两份实际音轨截取，演示一次交叉淡化后再回到探索段。
+    start = round(8 * 4 * BEAT * RATE)
+    fade = np.interp(np.arange(35 * RATE) / RATE, [0, 7, 12, 24, 31, 35], [0, 0, 1, 1, 0, 0])[:, None]
+    snippet = slice(start, start + len(fade))
+    sf.write(OUT / 'preview.wav', tracks['calm'][snippet] * (1 - fade) + tracks['battle'][snippet] * fade, RATE)
+    encode(OUT / 'preview.wav', OUT / '山海进行曲-35秒试听.m4a')
+    for mode in tracks:
+        name = 'mountain-sea-' + mode + '.m4a'
+        shutil.copyfile(OUT / name, ROOT / 'assets/audio' / name)
+    (ROOT / 'assets/audio/mountain-sea-manifest.json').write_text(result)
+    print(result)
+
+
+if __name__ == '__main__':
+    main()

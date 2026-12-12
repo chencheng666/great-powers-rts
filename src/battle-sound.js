@@ -59,7 +59,8 @@ export class MovementSounds {
       const kind = movementKind(unit, game);
       if (!kind) continue;
       seen.add(unit.id);
-      const old = this.positions.get(unit.id), moved = old && Math.hypot(unit.x - old.x, unit.y - old.y) > .15;
+      const old = this.positions.get(unit.id);
+      const distance = old ? Math.hypot(unit.x - old.x, unit.y - old.y) : 0, moved = distance > .15;
       const lastMove = moved ? this.elapsed : old?.lastMove ?? -Infinity;
       const airborne = ['jet', 'rotor', 'drone'].includes(kind) && !game.aircraftGrounded(unit);
       if (old && ['jet', 'rotor', 'drone'].includes(kind) && old.airborne !== airborne) {
@@ -70,8 +71,13 @@ export class MovementSounds {
       if (!airborne && this.elapsed - lastMove > .22) continue;
       const spatial = soundPosition(unit, listener);
       if (spatial.level < .04) continue;
-      const level = spatial.level * (airborne ? 1 : kind === 'footsteps' ? .35 : .85);
+      const level = spatial.level * (airborne ? 1 : kind === 'footsteps' ? (listener?.field ? .91 : .52) : .85);
       const group = groups.get(kind) || { kind, level: 0, pan: spatial.pan, weight: 0 };
+      // 同类单位的步频或引擎转速按当前响度加权，不为每个单位单开音源。
+      const speed = distance / Math.max(1, dt * (UNITS[unit.type]?.speed || 80));
+      const range = kind === 'footsteps' ? .32 : airborne ? .06 : .14;
+      const rate = 1 + range * Math.max(-1, Math.min(1, speed - 1));
+      group.rate = ((group.rate ?? 1) * group.weight + rate * level) / (group.weight + level);
       group.pan = (group.pan * group.weight + spatial.pan * level) / (group.weight + level);
       group.weight += level; group.level = Math.min(1, Math.hypot(group.level, level)); groups.set(kind, group);
     }

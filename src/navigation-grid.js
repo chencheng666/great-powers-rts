@@ -6,6 +6,7 @@ export class NavigationGrid extends PF.Grid {
     super(cols, rows);
     this.obstacles = [];
     this.searchVersion = 0;
+    this.footprints = new WeakMap();
   }
 
   restoreObstacles() {
@@ -24,6 +25,26 @@ export class NavigationGrid extends PF.Grid {
       this.obstacles.push(node);
     }
     node.walkable = walkable;
+  }
+
+  // 格子与地形半径按网格隔离。只缓存几何覆盖范围，是否可见及是否存活由每次寻路重新判定。
+  blockBuilding(building, cell, radius) {
+    let entry = this.footprints.get(building);
+    const { x, y } = building;
+    if (!entry || entry.x !== x || entry.y !== y || entry.radius !== radius || entry.cell !== cell) {
+      const cells = [];
+      const lastX = Math.min(this.width - 1, Math.floor((x + radius) / cell));
+      const lastY = Math.min(this.height - 1, Math.floor((y + radius) / cell));
+      for (let cy = Math.max(0, Math.floor((y - radius) / cell)); cy <= lastY; cy++) {
+        for (let cx = Math.max(0, Math.floor((x - radius) / cell)); cx <= lastX; cx++) {
+          if (Math.hypot((cx + .5) * cell - x, (cy + .5) * cell - y) < radius) cells.push(cx, cy);
+        }
+      }
+      entry = { x, y, cell, radius, cells };
+      this.footprints.set(building, entry);
+    }
+    const cells = entry.cells;
+    for (let i = 0; i < cells.length; i += 2) this.setTemporary(cells[i], cells[i + 1], false);
   }
 
   prepareNode(node) {

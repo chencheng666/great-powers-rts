@@ -1,5 +1,6 @@
 import { UNITS, BUILDINGS } from './data.js';
-import { createLossBreakdown,recordUnitLoss,validateLossBreakdown,copyLossBreakdown,lossBreakdownHTML } from './loss-breakdown.js';
+import { isLifeline } from './maritime-logistics.js';
+import { reportSideLabel,createLossBreakdown,recordUnitLoss,validateLossBreakdown,copyLossBreakdown,lossBreakdownHTML } from './loss-breakdown.js';
 import { THEATER_CHALLENGES } from './theater-data.js';
 
 export const REPORT_FIELDS = ['damageDealt', 'damageTaken', 'kills', 'losses', 'buildingsDestroyed', 'buildingsLost', 'unitsProduced', 'repairHP', 'resupplies', 'oilSeconds', 'beaconSeconds'];
@@ -48,11 +49,12 @@ export function validateBattleStats(stats, time,count=2) {
       (e.kind === 'unitLost' ? Object.hasOwn(UNITS, e.type) : e.kind === 'buildingLost' ? Object.hasOwn(BUILDINGS, e.type) : Object.hasOwn(theaterEvents,e.kind) ? Object.hasOwn(missionNames,e.type)&&Number.isInteger(e.value) : e.kind==='challengeIntel' ? e.type==='recon'&&Number.isInteger(e.value)&&e.value>=1&&e.value<=3 : ['challengeStart','challengeWave','challengeWon','challengeLost'].includes(e.kind) ? Object.hasOwn(missionNames,e.type) : e.kind==='captured' ? Object.hasOwn(resourceNames,e.type) : ['delivered','intercepted'].includes(e.kind)&&['freightPlane','containerShip'].includes(e.type)));
 }
 const category = kind => ['unitLost','buildingLost'].includes(kind) ? 'loss' : ['captured','delivered','intercepted'].includes(kind) ? 'resource' : 'mission';
-export function reportEventLabel(event) {
-  const side=event.owner===0?'我方':`敌方${event.owner>1?' '+event.owner:''}`;
+export function reportEventLabel(event, game) {
+  const side = reportSideLabel(game, event.owner, game?.playerCount, true);
+  const prefix = game?.skirmishLayout === 'teams' ? side + ' ' : side;
   if (event.kind==='unitLost'||event.kind==='buildingLost') return `${side} ${(UNITS[event.type]||BUILDINGS[event.type])?.name||'单位'}损失`;
-  if (event.kind==='captured') return `${side}占领${resourceNames[event.type]||'据点'}`;
-  if (event.kind==='delivered'||event.kind==='intercepted') return `${side}${event.kind==='delivered'?'物资交付':'运输损失'} · ${Math.round(event.value||0)} 资金`;
+  if (event.kind==='captured') return `${prefix}占领${resourceNames[event.type]||'据点'}`;
+  if (event.kind==='delivered'||event.kind==='intercepted') return `${prefix}${event.kind==='delivered'?'物资交付':'运输损失'} · ${Math.round(event.value||0)} 资金`;
   if(event.kind==='challengeIntel')return `静默回传 · 第 ${event.value} 处情报已记录`;
   if(Object.hasOwn(theaterEvents,event.kind))return `${missionNames[event.type]} · ${theaterEvents[event.kind]}（${event.value}）`;
   return `${missionNames[event.type]||'任务'} · ${{challengeStart:'任务开始',challengeWave:`第 ${Math.round(event.value||0)} 波突击`,challengeWon:'任务完成',challengeLost:'任务失败'}[event.kind]||'事件'}`;
@@ -62,7 +64,9 @@ export function battleSuggestions(game, report = battleReport(game)) {
   if (!own) return [];
   const suggestions = [];
   if (own.intercepted > 0 && own.intercepted > own.delivered * .25) {
-    suggestions.push({ title: '保护补给线', detail: `本局运输损失 ${Math.round(own.intercepted)} 资金。下次把防空与护航舰放在运输线上，海运可换航道或暂缓派船。` });
+    const tip = game.relay ? '按卸货时间安排优先线路，受袭暂停时可查看另一条线路的进度。'
+      : isLifeline(game) ? '海运可换航道或暂缓派船。' : '留意运输中的货物和接收设施，卸货完成后资金才会到账。';
+    suggestions.push({ title: '保护补给线', detail: `本局运输损失 ${Math.round(own.intercepted)} 资金。${tip}` });
   }
   if (own.losses > 0 && own.losses > own.kills && own.resupplies < 2) {
     suggestions.push({ title: '把受损部队带回来', detail: `本局战损 ${own.losses} 个单位、完成整备 ${own.resupplies || 0} 次。陆军靠近补给车，飞机与舰艇按 R 返场；分批轮换比持续补造更省资金。` });
@@ -98,8 +102,8 @@ export function battleReportHTML(game) {
   const value = (side, key) => key.endsWith('Seconds') ? ((side[key] || 0) / 60).toFixed(1) : Math.round(side[key] || 0).toLocaleString('zh-CN');
   const own = report.sides[0];
   const advice = battleSuggestions(game, report).map(item => `<li><strong>${item.title}</strong><p>${item.detail}</p></li>`).join('');
-  const events = report.events.map(e => `<li data-event-kind="${category(e.kind)}"><time>${Math.floor(e.time / 60).toString().padStart(2, '0')}:${Math.floor(e.time % 60).toString().padStart(2, '0')}</time><span>${reportEventLabel(e)}</span></li>`).join('');
-  const table = `<div class="report-table-scroll"><table><thead><tr><th>作战指标</th>${report.sides.map((_,i)=>`<th>${i===0?'我方':report.sides.length===2?'对手':`对手 ${i}`}</th>`).join('')}</tr></thead><tbody>${rows.map(([label, key]) => `<tr><th>${label}</th>${report.sides.map(side=>`<td>${value(side,key)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const events = report.events.map(e => `<li data-event-kind="${category(e.kind)}"><time>${Math.floor(e.time / 60).toString().padStart(2, '0')}:${Math.floor(e.time % 60).toString().padStart(2, '0')}</time><span>${reportEventLabel(e,game)}</span></li>`).join('');
+  const table = `<div class="report-table-scroll"><table><thead><tr><th>作战指标</th>${report.sides.map((_,i)=>`<th>${reportSideLabel(game,i,report.sides.length)}</th>`).join('')}</tr></thead><tbody>${rows.map(([label, key]) => `<tr><th>${label}</th>${report.sides.map(side=>`<td>${value(side,key)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const overview = [['击毁 / 战损',`${value(own,'kills')} / ${value(own,'losses')}`],['有效伤害',value(own,'damageDealt')],['修复生命',value(own,'repairHP')],['物资交付',value(own,'delivered')]].map(([label,number])=>`<div><small>${label}</small><strong>${number}</strong></div>`).join('');
   return `<section class="battle-report"><h3>战后复盘</h3>${game.commandStats?`<p class="report-note">后勤复盘：自动返场 ${game.commandStats[0].returns} 次 · 移动供油 ${Math.floor(game.commandStats[0].transferred)} 点 · 应急下降 ${game.commandStats[0].emergencies} 次 · 断油损失 ${game.commandStats[0].fuelLosses} 架</p>`:''}${report.complete ? '' : '<p class="report-note">旧存档仅统计本次读档后的战斗，前段数据未计入。</p>'}<div class="report-overview">${overview}</div><section class="battle-suggestions"><h4>下次可以试试</h4><ul>${advice}</ul></section><details open><summary>关键事件时间线 · ${report.events.length} 条</summary><div class="report-filters" role="group" aria-label="复盘事件筛选">${[['all','全部'],['loss','战损'],['resource','资源'],['mission','任务']].map(([key,name])=>`<button type="button" data-report-filter="${key}" aria-pressed="${key==='all'}">${name}</button>`).join('')}</div><p class="report-note">${report.omittedEvents?`较早的 ${report.omittedEvents} 条事件已省略，保留最近 ${REPORT_EVENT_LIMIT} 条。`:'记录关键战损、占领、运输与挑战节点，不是完整录像回放。'}</p><ol class="report-timeline">${events}</ol><p class="report-empty" ${events?'hidden':''}>暂无此类事件</p></details>${lossBreakdownHTML(game,report)}<details class="report-metrics"><summary>双方完整数据对照</summary>${table}</details></section>`;
 }

@@ -19,19 +19,28 @@ export function unitRadius(unit) {
 
 export class UnitSpatialIndex {
   constructor(units) {
-    this.cells = new Map();
+    this.layers = new Map();
     for (const unit of units) {
       if (unit.hp <= 0 || unit.embarkedIn) continue;
-      const key = `${unitLayer(unit)}:${Math.floor(unit.x / 224)}:${Math.floor(unit.y / 224)}`;
-      if (!this.cells.has(key)) this.cells.set(key, []);
-      this.cells.get(key).push(unit);
+      const layer = unitLayer(unit);
+      let cells = this.layers.get(layer);
+      if (!cells) this.layers.set(layer, cells = new Map());
+      // 地图宽度远小于 65536 个格子，保留边界外一格的负坐标。
+      const key = Math.floor(unit.x / 224) + Math.floor(unit.y / 224) * 65536;
+      const bucket = cells.get(key);
+      if (bucket) bucket.push(unit);
+      else cells.set(key, [unit]);
     }
   }
 
   nearby(unit) {
-    const result = [], x = Math.floor(unit.x / 224), y = Math.floor(unit.y / 224), layer = unitLayer(unit);
+    const cells = this.layers.get(unitLayer(unit));
+    if (!cells) return [];
+    const result = [], key = Math.floor(unit.x / 224) + Math.floor(unit.y / 224) * 65536;
+    // 遍历顺序会影响密集队伍的避让，保持先列后行。
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      for (const other of this.cells.get(`${layer}:${x + dx}:${y + dy}`) || []) if (other !== unit && other.hp > 0) result.push(other);
+      const bucket = cells.get(key + dx + dy * 65536);
+      if (bucket) for (const other of bucket) if (other !== unit && other.hp > 0) result.push(other);
     }
     return result;
   }

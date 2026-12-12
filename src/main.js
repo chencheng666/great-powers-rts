@@ -1,3 +1,6 @@
+import { savePhoto } from './field-photo.js';
+import { RELAY, relayScores } from './tidal-relay.js';
+import { relayPanel, relayChart, relayReport, relayRules } from './relay-ui.js';
 import {SKIRMISH_LAYOUTS,skirmishSeats} from './skirmish.js';
 import { commandEnabled, COMMAND_DOCTRINES, DOCTRINE_COST, DOCTRINE_TIME, doctrineFor } from './command-doctrines.js';
 import { campaignSummary, SNOW_CHAPTERS, CAMPAIGN_KEY, CAMPAIGN_FALLBACK_KEY, CAMPAIGN_RECORD_KEY } from './snow-campaign.js';
@@ -82,6 +85,7 @@ import { battleReportHTML } from './battle-report.js';
 import './battle-report.css';
 import './mobile-battle.css';
 import './fan-feedback.css';
+import './v5.css';
 import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode } from './map-gestures.js';
 import { BackgroundPause } from './background-pause.js';
 import { DRONE_ROLES, supportsDroneAutonomy } from './drone-autonomy.js';
@@ -328,6 +332,7 @@ async function startGame(save = null, onlinePayload = null) {
   catch (error) { handleBattleFailure(error, { save, onlinePayload, startup: true }); }
   finally {
     state.recommendedEntry = false;
+    state.launchRelay = false;
     state.launchVoyage = false;
     state.loading = false;
     document.dispatchEvent(new CustomEvent('gp-deploying',{detail:false}));
@@ -378,7 +383,7 @@ async function deployGame(save = null, onlinePayload = null) {
   state.mapId = $('#map-select').value;
   state.victoryMode = document.querySelector('[data-victory].active')?.dataset.victory || 'quick';
   const events = { notice: toast, shot: beep, voice: key => gameAudio.say(key), selection: updateSelection, end: showResult, campaign:showCampaignIntermission };
-  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { skirmishLayout:!state.recommendedEntry&&!candidateMode?$('#skirmish-layout').value:null, strategicEnabled:$('#strategic-enabled').checked,sharedArsenal:$('#shared-arsenal').checked,scienceArsenal:$('#science-arsenal').checked, campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1 });
+  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { tidalRelay:state.launchRelay, skirmishLayout:!state.recommendedEntry&&!candidateMode?$('#skirmish-layout').value:null, strategicEnabled:$('#strategic-enabled').checked,sharedArsenal:$('#shared-arsenal').checked,scienceArsenal:$('#science-arsenal').checked, campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1 });
   state.launchChallenge = null;state.launchCampaign=null;
   if(state.game.campaign || state.game.map.islandObjective){state.mapId=state.game.mapId;state.victoryMode=state.game.victoryMode;}
   if (state.game.challenge) { state.mapId=state.game.mapId; state.victoryMode=state.game.victoryMode;state.difficulty='standard'; }
@@ -414,6 +419,7 @@ async function deployGame(save = null, onlinePayload = null) {
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
   $('#mission-label').textContent = `${state.game.sandbox ? '沙盘演练 · ' : ''}${state.game.map.islandObjective?.name ?? VICTORY_MODES[state.victoryMode].name} · ${state.game.map.name}`;
   if (state.game.challenge) { const d=CHALLENGES[state.game.challenge.id];$('#mission-label').textContent=d.name+' · 战术挑战'; state.renderer.centerOn(d.camera?.x||(state.game.challenge.id==='corridor'?760:1000),d.camera?.y||(state.game.challenge.id==='corridor'?1030:720)); }
+  if (state.game.relay) $('#mission-label').textContent = '潮汐接力 · 雪岭入海';
   $('#minimap-map').textContent = state.game.map.name;
   $('#minimap-sector').textContent = state.game.map.sector;
   $('#modal').classList.add('hidden');
@@ -448,7 +454,7 @@ async function deployGame(save = null, onlinePayload = null) {
   playerTelemetry.activeBattle=state.game.battleId;
   playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
   playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
-  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.campaign && !state.game.challenge && !state.game.sandbox && !state.snowOpeningSeen){
+  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.relay && !state.game.campaign && !state.game.challenge && !state.game.sandbox && !state.snowOpeningSeen){
     try { state.snowOpeningSeen=localStorage.getItem('gp-snow-first-v2')==='1'; } catch { /* 仅在当前会话记录。 */ }
     if(!state.snowOpeningSeen && state.game.activeUnits(0,'patrol').length) {
       state.snowOpening=state.game;
@@ -479,6 +485,7 @@ function updateFieldPanel() {
   $('#field-controls').hidden = !unit;
   $('#field-view-btn').setAttribute('aria-expanded',String(!!unit));
   if (!unit) return;
+  $('#field-chase').setAttribute('aria-pressed', String(!!r.field.chase));
   $('#field-subject').textContent = equipmentProfile(unit.equipmentFaction || game.players[0].faction,unit.type,game.map.future).name;
   const fuel = fuelStatus(game,unit);
   const freight = unit.freight;
@@ -618,6 +625,8 @@ $('#snow-opening-focus').addEventListener('click',()=>{
   $('#snow-opening-tip').textContent='巡逻艇已选中。右键点击附近水面，或使用“移动”指令选择目的地。';
 });
 
+const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
+
 function updateUI(force = false) {
   const g = state.game;
   if(g)$('#cancel-order-btn').hidden=!(g.orderMode||g.pendingAbility||g.placingBuilding);
@@ -632,6 +641,7 @@ function updateUI(force = false) {
       toast('巡逻艇已收到航行指令。补给船抵港后，物资会自动转为资金。');
     }
   }
+  updateRelay(g);
   updateBattleTutorial(g);
   updateAttackAlert();
   const nuclearWarnings=g.nuclearWarnings();$('#nuclear-alert').hidden=!nuclearWarnings.length;
@@ -645,6 +655,9 @@ function updateUI(force = false) {
   if (g.map.islandObjective) {
     const {name,beacons,hold}=g.map.islandObjective;
     $('#battle-objective').textContent=`${name} · 信标 ${g.islandSignalsHeld}/${beacons.length} · 驻守 ${Math.min(hold,Math.floor(p.controlScore+1e-6))}/${hold} 秒`;
+  } else if (g.relay) {
+    const [home, away] = relayScores(g);
+    $('#battle-objective').textContent = `我方 ${home} · 对方 ${away} · 目标 ${RELAY.goal} 分`;
   } else if (g.skirmishLayout) {
     const scores=skirmishSeats(g.mapId,g.skirmishLayout).map(side=>{
       const p=g.players[side], label=side===0?'我方':g.isAlly(0,side)?'友军':'对手';
@@ -677,7 +690,7 @@ function updateUI(force = false) {
   $('#pause-btn').setAttribute('aria-label', g.paused ? '继续作战' : '暂停游戏');
   $('#pause-btn').title = g.paused ? '继续作战' : '暂停游戏';
   $('#minimap-shell').classList.toggle('radar-offline', !g.hasRadarIntel(0));
-  $('#battle-status').textContent = g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待对手重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? '联网对战' : '战斗进行中';
+  $('#battle-status').textContent = g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待对手重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? '联网对战' : g.relay ? '接力 · 剩余 ' + seconds(Math.max(0, Math.ceil(RELAY.duration - g.time))) : '战斗进行中';
   const q = p.buildQueue;
   const activeProducer = g.ownedBuildings(0).find(b => b.active) || g.ownedBuildings(0).find(b => b.queue.length);
   if (g.pendingBuilding) {
@@ -806,7 +819,7 @@ function updateSidebar(force = false) {
     }));
   } else {
     const ready = g.strategicEnabled!==false && g.hasBuilding(0, 'super') && g.hasPower(0) && p.abilityCharge >= 100 && p.abilityCooldown <= 0 && p.credits >= 650;
-    root.innerHTML = `<div class="tactic-panel" style="--faction-color:${faction.color}"><div class="tactic-banner"><strong>${faction.role}</strong><p>${faction.summary}<br>${faction.perk}</p></div><div class="ability-card"><div class="ability-card-header"><strong>${faction.ability}</strong>${icon('crosshair')}</div><p>${faction.abilityDesc}</p><div class="ability-charge"><div style="width:${p.abilityCharge}%"></div></div><div class="ability-meta"><span>充能 ${Math.floor(p.abilityCharge)}%</span><span>消耗 ¤ 650</span></div><button class="ability-button" id="ability-button" ${ready ? '' : 'disabled'}>${ready ? p.faction === 'china' ? '启动协同电子防护' : '选择打击区域' : !g.hasBuilding(0, 'super') ? (frontlineEnabled(g)?'需要指挥中心、仓库与机场':'需要战略武器站') : !g.hasPower(0) ? '电力不足' : p.abilityCooldown > 0 ? `冷却 ${Math.ceil(p.abilityCooldown)} 秒` : p.credits < 650 ? '资金不足' : '正在充能'}</button></div><div class="tactic-details">${g.economyMode==='convoy'?'<div>运输卸货到账：空运720、海运900，护送物资才能保持收入</div>':'<div>黄矿：每份1资金 · 宝石：每份2资金</div>'}<div>中立油井：每座 +11 资金/秒</div><div>雷达信标：占领后获得中央视野与小地图</div><div>断电：炮塔与雷达停用，高级生产减速</div><div>胜利目标：${VICTORY_MODES[g.victoryMode].description.replace('240', String(g.controlGoal))}</div></div></div>`;
+    root.innerHTML = `<div class="tactic-panel" style="--faction-color:${faction.color}"><div class="tactic-banner"><strong>${faction.role}</strong><p>${faction.summary}<br>${faction.perk}</p></div><div class="ability-card"><div class="ability-card-header"><strong>${faction.ability}</strong>${icon('crosshair')}</div><p>${faction.abilityDesc}</p><div class="ability-charge"><div style="width:${p.abilityCharge}%"></div></div><div class="ability-meta"><span>充能 ${Math.floor(p.abilityCharge)}%</span><span>消耗 ¤ 650</span></div><button class="ability-button" id="ability-button" ${ready ? '' : 'disabled'}>${ready ? p.faction === 'china' ? '启动协同电子防护' : '选择打击区域' : !g.hasBuilding(0, 'super') ? (frontlineEnabled(g)?'需要指挥中心、仓库与机场':'需要战略武器站') : !g.hasPower(0) ? '电力不足' : p.abilityCooldown > 0 ? `冷却 ${Math.ceil(p.abilityCooldown)} 秒` : p.credits < 650 ? '资金不足' : '正在充能'}</button></div><div class="tactic-details">${g.economyMode==='convoy'?'<div>运输卸货到账：空运720、海运900，护送物资才能保持收入</div>':'<div>黄矿：每份1资金 · 宝石：每份2资金</div>'}<div>中立油井：每座 +11 资金/秒</div><div>雷达信标：占领后获得中央视野与小地图</div><div>断电：炮塔与雷达停用，高级生产减速</div><div>胜利目标：${g.relay ? '接力先到 180 分或限时结束领先' : VICTORY_MODES[g.victoryMode].description.replace('240', String(g.controlGoal))}</div></div></div>`;
     $('#ability-button').addEventListener('click', () => {
       if (p.faction === 'china') g.castAbility(0, 0);
       else { g.pendingAbility = true;g.pendingNuclear=false;g.pendingCruise=null; toast('左键选择已侦察的技能目标区域'); }
@@ -1083,6 +1096,7 @@ function locateAttack() {
 }
 
 function showHelp() {
+  if (state.game?.relay) { $('#relay-help').click(); return; }
   if (state.game?.running) state.game.paused = true;
   gameAudio.setPaused(true);
   const mission = state.game?.challenge && CHALLENGES[state.game.challenge.id];
@@ -1259,7 +1273,7 @@ function showCampaignResult(g,winner){
  showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
-function restartBattle() { state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
+function restartBattle() { if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
 
 function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
@@ -1277,17 +1291,17 @@ function showResult(winner) {
   }
   let settlement,error='';
   try {
-    settlement=settleHonors(localStorage,{battleId:game.battleId,winner,difficulty:state.difficulty,mode:game.victoryMode,mapId:game.mapId,faction:game.players[0].faction,time:game.time});
+    settlement=settleHonors(localStorage,{battleId:game.battleId,winner:typeof winner === 'number' && winner > 0 ? 1 : winner,difficulty:state.difficulty,mode:game.victoryMode,mapId:game.mapId,faction:game.players[0].faction,time:game.time});
   } catch(failure) { error=failure.message; }
   if(state.lastResultBattleId!==game.battleId) {
     state.lastResultBattleId=game.battleId;
     gameAudio.setPaused(false);gameAudio.say(draw?'draw':win?'victory':'defeat');
     if(win&&settlement?.status==='awarded')gameAudio.celebrate(settlement.toRank.index>settlement.fromRank.index);
   }
-  const missionSuccess=game.map.islandObjective?.success;
+  const missionSuccess=game.relay ? '接力获胜' : game.map.islandObjective?.success;
   $('#battle-status').textContent = draw ? '双方平局' : win ? missionSuccess ?? '任务完成' : '任务失败';
-  const award=win&&settlement?honorResultHTML(settlement,game.victoryMode):`<p>${draw?'双方战力同时耗尽，战局以平局结束。':win?`${game.map.name}由你控制。这场胜利值得庆祝。`:'一场失利不会抹去你的战绩。整备部队，再次出发。'}</p>${!win?'<p>荣誉积分不会减少，已获得的称号始终保留。</p>':''}`;
-  showModal(draw?'战役平局':win?missionSuccess ?? '战役胜利':'重整旗鼓',`${award}<p class="result-battle-summary">${game.map.name} · ${VICTORY_MODES[game.victoryMode].name} · ${game.difficulty.name}难度 · ${seconds(game.time)} · 剩余部队 ${game.ownedUnits(0).length} · 油井 ${game.oil.filter(o=>o.owner===0).length} · 信标 ${game.beacons.filter(site=>site.owner===0).length}</p>${error?'<p class="honor-warning" id="honor-save-warning" role="alert"></p>':''}`,`${error?`<button class="secondary-btn" data-modal="retry-honor">${icon('refresh-cw')} 重试保存荣誉</button>`:''}<button class="primary-btn" data-modal="restart">${icon('play')} 再战一局</button><button class="secondary-btn" data-growth-open>成长奖励 / 分享战报</button><button class="secondary-btn" data-modal="honors">${icon('award')} 荣誉档案</button><button class="secondary-btn" data-modal="menu">${icon('house')} 返回主界面</button>`,draw?'战局结束':win?'凯旋归来':'征途仍在继续');
+  const award=win&&settlement?honorResultHTML(settlement,game.victoryMode):`<p>${draw?'双方平局。':win?`${game.map.name}由你控制。这场胜利值得庆祝。`:'一场失利不会抹去你的战绩。整备部队，再次出发。'}</p>${!win?'<p>荣誉积分不会减少，已获得的称号始终保留。</p>':''}`;
+  showModal(draw?'战役平局':win?missionSuccess ?? '战役胜利':'重整旗鼓',`${game.relay ? relayReport(game) : ''}${award}<p class="result-battle-summary">${game.map.name} · ${game.relay ? '潮汐接力' : VICTORY_MODES[game.victoryMode].name} · ${game.difficulty.name}难度 · ${seconds(game.time)} · 剩余部队 ${game.ownedUnits(0).length} · 油井 ${game.oil.filter(o=>o.owner===0).length} · 信标 ${game.beacons.filter(site=>site.owner===0).length}</p>${error?'<p class="honor-warning" id="honor-save-warning" role="alert"></p>':''}`,`${error?`<button class="secondary-btn" data-modal="retry-honor">${icon('refresh-cw')} 重试保存荣誉</button>`:''}<button class="primary-btn" data-modal="restart">${icon('play')} 再战一局</button><button class="secondary-btn" data-growth-open>成长奖励 / 分享战报</button><button class="secondary-btn" data-modal="honors">${icon('award')} 荣誉档案</button><button class="secondary-btn" data-modal="menu">${icon('house')} 返回主界面</button>`,draw?'战局结束':win?'凯旋归来':'征途仍在继续');
   if(error)$('#honor-save-warning').textContent=error;
   $('#modal .modal-actions').insertAdjacentHTML('beforebegin', battleReportHTML(game));
   if(win)$('#modal').classList.add('victory-result');
@@ -1476,6 +1490,9 @@ function setupControls() {
     const key = event.key.toLowerCase();
     if (key === 'f' && !event.repeat) { event.preventDefault(); toggleFullscreen(); return; }
     if (key === 'b' && !event.repeat) { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed); return; }
+    if (key === 'f8' && !event.repeat && g.running && $('#modal').classList.contains('hidden')) {
+      event.preventDefault(); savePhoto(state.renderer, toast); return;
+    }
     if (key === 'v' && !event.repeat && $('#modal').classList.contains('hidden')) { event.preventDefault();toggleField();return; }
     if (key === 'm' && !event.repeat) { event.preventDefault(); state.cameraPanMode = !state.cameraPanMode; updatePanControl(); return; }
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) event.preventDefault();
@@ -1524,7 +1541,16 @@ function setupControls() {
     if (next) r.startField(false,next);
     updateFieldPanel();
   });
-  $('#field-turn').addEventListener('click',()=>state.renderer?.turnField());
+  $('#field-turn').addEventListener('click',()=>{state.renderer?.turnField();updateFieldPanel();});
+  $('#field-photo').addEventListener('click', () => {
+    if (state.game?.running) savePhoto(state.renderer, toast);
+  });
+  $('#field-chase').addEventListener('click',()=>{
+    const field = state.renderer?.field;
+    if (!field) return;
+    field.chase = !field.chase;
+    updateFieldPanel();
+  });
   $('#field-next').addEventListener('click',()=>{state.renderer?.startField(true);updateFieldPanel();});
   $('#battle-view-btn').addEventListener('click', () => { const r = state.renderer; if (r) r.setViewMode(r.viewMode === 'immersive' ? 'tactical' : 'immersive'); });
   $('#building-info').addEventListener('click', event => {
@@ -1651,6 +1677,7 @@ function setupControls() {
       report.querySelector('.report-empty').hidden=rows.some(row=>!row.hidden); return;
     }
     const action = event.target.closest('[data-modal]')?.dataset.modal; if (!action) return;
+    if(action==='relay-start'){startRelay();return;}
     if(action==='campaign-new'){state.launchCampaign='snowline';$('#map-select').value='snowtosea';$('#map-select').dispatchEvent(new Event('change'));startGame();return;}
     if(action==='campaign-stage-load'){loadCampaignCheckpoint(true);return;}
     if(action==='campaign-load'){loadCampaignCheckpoint();return;}
@@ -1765,6 +1792,31 @@ $('#shared-arsenal').addEventListener('change',()=>{const science=$('#science-ar
 setupMapDiscovery();
 if (location.protocol === 'file:') $('#desktop-download-link').href = 'https://www.daguojueqi.site/downloads/';
 setupControls();
+
+function startRelay() {
+  if (state.loading || candidateMode) return;
+  state.launchRelay = true;
+  state.recommendedEntry = true;
+  state.launchChallenge = state.launchCampaign = null;
+  $('#map-select').value = 'snowtosea';
+  $('#map-select').dispatchEvent(new Event('change'));
+  $('#difficulty-select').value = 'standard';
+  document.querySelectorAll('[data-victory]').forEach(button => button.classList.toggle('active', button.dataset.victory === 'control'));
+  startGame();
+}
+
+$('#relay-entry').hidden = candidateMode;
+if (!candidateMode) $('#relay-entry .relay-art').innerHTML = relayChart(MAPS.snowtosea);
+$('#relay-entry').onclick = () => {
+  if (state.loading) return;
+  showModal('潮汐接力', relayRules, '<button class="primary-btn" data-modal="relay-start">开始接力</button><button class="secondary-btn" data-modal="resume">返回</button>', '雪岭入海　/　单机 3 对 3');
+};
+$('#relay-help').onclick = () => {
+  const g = state.game;
+  if (!g?.relay || !g.running || g.paused) return;
+  g.paused = true; gameAudio.setPaused(true);
+  showModal('潮汐接力', relayReport(g) + relayRules, '<button class="primary-btn" data-modal="resume">继续接力</button>', '调度说明');
+};
 $('#quick-voyage-btn').hidden = candidateMode;
 $('#quick-voyage-btn').addEventListener('click',()=>{
   if (candidateMode || state.loading) return;

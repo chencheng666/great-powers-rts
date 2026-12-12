@@ -52,7 +52,7 @@ for file in "$stage"/assets/*; do
   if [[ "$file" == "$stage/assets/licenses" && -d "$file" ]]; then continue; fi
   [[ -f "$file" ]]
   name=$(basename "$file")
-  [[ "$name" =~ ^[0-9A-Za-z_.-]+\.(js|css|svg|png|webp|glb)$ || "$name" =~ ^battle-montage-vp8-[0-9A-Za-z_-]+\.webm$ || "$name" =~ ^THIRD-PARTY-ASSETS-[0-9A-Za-z_-]+\.txt$ ]]
+  [[ "$name" =~ ^[0-9A-Za-z_.-]+\.(js|css|svg|png|webp|glb)$ || "$name" =~ ^mountain-sea-(calm|battle)-[0-9A-Za-z_-]+\.m4a$ || "$name" =~ ^battle-montage-vp8-[0-9A-Za-z_-]+\.webm$ || "$name" =~ ^THIRD-PARTY-ASSETS-[0-9A-Za-z_-]+\.txt$ ]]
   if [[ -e "$root/assets/$name" ]]; then cmp "$file" "$root/assets/$name"; else install -m 644 "$file" "$root/assets/$name"; fi
 done
 # 群码按日期新增文件，避免旧页面和缓存指向另一张二维码。

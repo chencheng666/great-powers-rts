@@ -26,7 +26,8 @@ export function personnelLOD(source, track = value => value) {
     const pieces = [];
     for (const child of node.children) {
       if (!child.isMesh) { group.add(copy(child)); continue; }
-      const geometry = child.geometry.index ? child.geometry.toNonIndexed() : child.geometry.clone(); child.updateMatrix(); geometry.applyMatrix4(child.matrix);
+      // 人物模板已经保留了硬边和纹理接缝，降级时直接合并索引，避免展开为三倍顶点。
+      const geometry = child.geometry.clone(); child.updateMatrix(); geometry.applyMatrix4(child.matrix);
       const color = palette.get(child.material.name) || child.material.color, values = new Float32Array(geometry.attributes.position.count * 3);
       for (let i = 0; i < values.length; i += 3) { values[i] = color.r; values[i + 1] = color.g; values[i + 2] = color.b; }
       geometry.setAttribute('color', new THREE.BufferAttribute(values, 3)); pieces.push(geometry);

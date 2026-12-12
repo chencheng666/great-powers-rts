@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171d1b" />
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/official/official-emblem-180.png" />
-    <title>大国崛起 4.0.1 | 雪岭入海</title>
+    <title>大国崛起 5.0 | 潮汐接力</title>
   </head>
   <body>
     <div id="app">
@@ -35,7 +35,7 @@
         <label class="audio-mute"><span>静音</span><input id="audio-muted" type="checkbox"></label>
         <label class="audio-level"><span>总音量</span><input type="range" min="0" max="100" step="1" data-audio="master" aria-label="总音量"><output data-audio-value="master"></output></label>
         <label class="audio-level"><span>背景音乐</span><input type="range" min="0" max="100" step="1" data-audio="music" aria-label="背景音乐音量"><output data-audio-value="music"></output></label>
-        <label class="audio-voice"><span>战斗配乐</span><select id="audio-music-track" aria-label="战斗配乐"><option value="mountain-sea">山海进行曲 · 原创采样管弦配乐 · 随战况变化</option><option value="war-theme">战争主题 · Spring Spring · CC0</option><option value="final-battle">最终之战 · skrjablin · CC0</option><option value="iron-tide">钢铁洪流 · 原创交响战斗曲</option><option value="east-wind">东风浩荡 · 原创交响战斗曲</option><option value="internationale">国际歌 · 交响器乐编配</option></select></label>
+        <label class="audio-voice"><span>战斗配乐</span><select id="audio-music-track" aria-label="战斗配乐"><option value="mountain-sea">山海进行曲 · 5.0 管弦变奏 · 随战况变化</option><option value="war-theme">战争主题 · Spring Spring · CC0</option><option value="final-battle">最终之战 · skrjablin · CC0</option><option value="iron-tide">钢铁洪流 · 原创交响战斗曲</option><option value="east-wind">东风浩荡 · 原创交响战斗曲</option><option value="internationale">国际歌 · 交响器乐编配</option></select></label>
         <button id="audio-music-play" class="secondary-btn" type="button">播放所选配乐</button>
         <p id="audio-music-status" role="status" class="audio-effects-status"></p>
         <label class="audio-level"><span>中文语音</span><input type="range" min="0" max="100" step="1" data-audio="voice" aria-label="中文语音音量"><output data-audio-value="voice"></output></label>
@@ -59,7 +59,7 @@
             <button id="field-view-btn" type="button" title="随队现场（V）" aria-expanded="false" aria-controls="field-controls">随队</button>
             <section id="field-controls" hidden aria-label="随队现场">
               <strong id="field-subject"></strong><span id="field-condition"></span>
-              <div><button type="button" id="field-turn">环绕</button><button type="button" id="field-next">下一单位</button><button type="button" id="field-freight" hidden>跟运输</button><button type="button" id="field-return">回指挥图</button></div>
+              <div><button type="button" id="field-turn">环绕</button><button type="button" id="field-chase" aria-pressed="false">追随</button><button type="button" id="field-next">下一单位</button><button type="button" id="field-freight" hidden>跟运输</button><button type="button" id="field-photo" title="保存无界面实机截图（F8）">留影</button><button type="button" id="field-return">回指挥图</button></div>
             </section>
           </div>
           <section id="building-info" class="building-info" aria-label="建筑信息" hidden></section>
@@ -67,6 +67,18 @@
           <button id="nuclear-alert" class="nuclear-alert" title="定位核威慑落区" aria-label="定位核威慑落区" hidden><i data-lucide="radiation"></i><span><strong>核威慑预警</strong><small id="nuclear-alert-detail"></small></span><i data-lucide="locate-fixed"></i></button>
           <div class="battle-hud top-left"><span class="hud-label">战区态势</span><strong id="battle-status">部署中</strong><span id="battle-objective">摧毁敌方指挥中心</span><span id="environment-status" hidden></span></div>
           <div class="battle-hud top-right"><span id="faction-short">请选择阵营</span><span class="divider"></span><span id="enemy-short">敌方：待确认</span></div>
+          <aside id="relay-panel" hidden aria-label="潮汐接力调度">
+            <button type="button" data-relay="fold" aria-expanded="true" aria-controls="relay-body">
+              <b data-relay="home">0</b><span data-relay="phase"></span><b data-relay="away">0</b>
+            </button>
+            <div class="relay-meter"><i></i><i></i></div>
+            <div data-relay="body" id="relay-body">
+              <div class="relay-sub"><span data-relay="lock"></span><button type="button" id="relay-help">规则</button></div>
+              <div class="relay-row"><button data-priority="air">空运优先</button><button data-priority="even">均衡</button><button data-priority="sea">海运优先</button></div>
+              <div class="relay-row relay-jumps"><button data-relay="air" title="跟拍运输机"></button><button data-relay="sea" title="跟拍货船"></button></div>
+              <button type="button" data-relay="beacon"></button>
+            </div>
+          </aside>
           <aside id="snow-opening" class="battle-tutorial" hidden aria-label="雪岭开局引导">
             <header><strong>雪岭入海 · 首航</strong><button id="snow-opening-close" type="button">收起</button></header>
             <p id="snow-opening-tip">先找到己方巡逻艇，再给它下达第一条航行指令。</p>
@@ -101,15 +113,21 @@
       <div id="start-screen" class="start-screen">
         <div class="start-backdrop"><video id="menu-background-video" muted loop playsinline preload="none" aria-hidden="true"></video></div>
         <div class="start-shade"></div>
-        <header class="menu-topline"><span>大国崛起 4.0.1 · 雪岭远征</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
+        <header class="menu-topline"><span>大国崛起 5.0 · 潮汐接力</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
         <div class="start-content">
           <section class="menu-intro" aria-label="游戏介绍">
             <div class="start-kicker"><span class="live-dot"></span> 现代即时战略</div>
             <h1>大国<em>崛起</em></h1>
-            <p class="start-lede">建设基地，调配海陆空力量，开启你的征途。</p>
+            <p class="start-lede">从雪岭到海湾，建起基地，接通补给线。</p>
             <div class="quick-entry"><div class="quick-presets" role="group" aria-label="推荐玩法"><button type="button" data-quick-preset="land" aria-pressed="false">新手入门</button><button type="button" data-quick-preset="snow" aria-pressed="true">雪岭入海</button><button type="button" data-quick-preset="cai" aria-pressed="false">CAI 专属</button></div><p id="quick-entry-description">雪岭入海 · 你与5个电脑阵营 · 雪山、河谷、湿地与海湾会战</p><div class="quick-entry-actions"><button id="quick-start-btn" type="button" class="primary-btn"><i data-lucide="play"></i> 开始游戏</button><button id="quick-continue-btn" type="button" class="secondary-btn" hidden><i data-lucide="folder-open"></i> 继续战局</button></div><output id="quick-entry-status" role="status" hidden></output><div class="quick-entry-links"><button id="mode-guide-jump" type="button" class="secondary-btn">更多战场与规则</button><button type="button" id="quick-campaign-btn">连续战役</button><button id="quick-voyage-btn" type="button" class="secondary-btn" title="从护航舰登场，跟随首艘货船抵港">随船试航</button><button id="quick-challenge-btn" type="button" class="secondary-btn">作战任务</button><button id="quick-online-btn" type="button" class="secondary-btn">联网对战</button></div><small class="entry-privacy">单机可直接试玩；联网时会记录匿名游玩时长和版本，用于改进体验。</small></div>
             <blockquote class="peace-motto">故国虽大，好战必亡；<br>天下虽安，忘战必危。<cite>——《司马法·仁本》</cite></blockquote>
           </section>
+          <div class="menu-rail">
+          <button type="button" id="relay-entry" aria-label="潮汐接力，查看规则并开始">
+            <span class="relay-art" aria-hidden="true"></span>
+            <span class="relay-intro"><small>5.0　／　新玩法</small><strong>潮汐接力</strong>
+              <span>3 对 3　·　限时 8 分钟</span><em>查看赛制　→</em></span>
+          </button>
           <details class="commander-hub" aria-label="指挥官中心"><summary>档案与存档 <span>成长 · 装备 · 导入</span></summary>
             <div class="hub-heading"><strong>指挥官中心</strong><span>成长 · 存档 · 装备</span></div>
             <button id="honor-profile-btn" class="commander-profile" title="打开荣誉档案" aria-label="打开荣誉档案"></button>
@@ -119,6 +137,7 @@
               <small id="save-summary">暂无保存的战局</small>
             </section>
           </details>
+          </div>
         </div>
         <details id="custom-deployment" class="faction-picker custom-deployment"><summary>自定义对战 <span>选择阵营、战场与规则</span></summary><div class="custom-fields">
           <div class="picker-heading"><strong>作战部署</strong><span>选择你的阵营</span></div>

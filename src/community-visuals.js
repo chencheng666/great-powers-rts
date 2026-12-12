@@ -105,29 +105,35 @@ export function createHarbor(weather = material => material, assets = {}) {
   const batches = new Map();
   const add = (geometry, position, kind, rotation = 0) => {
     geometry.rotateY(rotation); geometry.translate(...position);
-    if (['panel', 'cargoBlue', 'cargoRed'].includes(kind)) {
-      const tint = new THREE.Color(kind === 'cargoBlue' ? '#456b7c' : kind === 'cargoRed' ? '#985346' : '#81908d');
+    if (['panel', 'cargoBlue', 'cargoRed', 'cargoSand', 'cargoGreen'].includes(kind)) {
+      const tint = new THREE.Color(({ cargoBlue:'#456b7c', cargoRed:'#985346', cargoSand:'#b2a17e', cargoGreen:'#567b70' })[kind] ?? '#81908d');
+      const { position: p, normal: n, uv } = geometry.attributes;
       const colors = new Float32Array(geometry.attributes.position.count * 3);
-      for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
+      for (let i = 0; i < p.count; i++) {
+        // 箱体两侧按纵向压筋，顶部稍褪色，箱底保留堆叠阴影。
+        uv.setXY(i, (Math.abs(n.getZ(i)) > .7 ? p.getX(i) : p.getZ(i)) * .62, (Math.abs(n.getY(i)) > .7 ? p.getX(i) : p.getY(i)) * .5);
+        const sun = .89 + .15 * n.getY(i) + .12 * (p.getY(i) - position[1]);
+        colors[3*i] = tint.r * sun; colors[3*i+1] = tint.g * sun; colors[3*i+2] = tint.b * sun;
+      }
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3)); kind = 'panel';
     }
-    if (kind === 'concrete' && assets.concrete) {
+    if (kind === 'concrete') {
       const positions = geometry.attributes.position, normals = geometry.attributes.normal, uv = geometry.attributes.uv;
       for (let i = 0; i < positions.count; i++) uv.setXY(i, (Math.abs(normals.getX(i)) > .5 ? positions.getZ(i) : positions.getX(i)) / 4, (Math.abs(normals.getY(i)) > .5 ? positions.getZ(i) : positions.getY(i)) / 4);
     }
     if (!batches.has(kind)) batches.set(kind, []);
     batches.get(kind).push(geometry);
   };
-  Object.assign(materials.concrete,surfaceMaps('coating'));
+  Object.assign(materials.concrete,surfaceMaps('concrete'));
   if (assets.concrete) {
     Object.assign(materials.concrete, assets.concrete);
     materials.concrete.color.set('#c6c8bf');
     materials.concrete.normalScale.setScalar(.45);
   }
-  Object.assign(materials.roof,surfaceMaps('coating'));
+  Object.assign(materials.roof,surfaceMaps('cladding'));
   Object.assign(materials.steel,surfaceMaps('armor'));
   Object.assign(materials.dark,surfaceMaps('rubber'));
-  Object.assign(materials.panel, surfaceMaps('coating'));
+  Object.assign(materials.panel, surfaceMaps('cladding'));
   const box = (size, position, kind) => {
     const beveled = kind==='panel' && Math.min(...size)>1;
     add(beveled ? formaShell(size,.075) : new THREE.BoxGeometry(...size), position, kind);
@@ -152,8 +158,14 @@ export function createHarbor(weather = material => material, assets = {}) {
   box([.12, 1.35, 1.6], [-.25, 1.05, 0], 'dark');
   box([.12, .12, 2.1], [-.23, 1.85, 0], 'team');
   // 长沿岸码头匹配货船长度；设施的战斗碰撞、建造占地和维修范围保持原规则。
-  box([9.5, .35, 20], [5.7, .55, 0], 'concrete');
+  box([7.7, .35, 20], [4.8, .55, 0], 'concrete');
   box([3.1, .35, 24], [10.2, .55, 0], 'concrete');
+  // 吊车沿同一组轨道移动，装卸车道贯通箱场。避免三组重叠轨道产生闪烁。
+  for(const side of [-1,1]) {
+    box([.085,.033,22],[10+side*1.1,.739,0],'steel');
+    box([.052,.018,19.7],[7.68+side*.85,.739,0],'amber');
+  }
+  for(let i=-6;i<=6;i++)box([.055,.018,.76],[7.68,.739,i*1.52],'amber');
   for (const z of [-10, -6, -2, 2, 6, 10]) {
     box([.45, 2, .45], [10.2, -.6, z], 'concrete');
     box([.22, .45, 1.1], [11.9, .55, z], 'dark');
@@ -194,16 +206,20 @@ export function createHarbor(weather = material => material, assets = {}) {
     }
     box([1.8,.14,1.1],[13,3.23,z],'amber');
     box([.65,.7,.85],[10.9,5.12,z],'glass');
-    for(const side of [-1,1])box([.08,.025,22],[10+side*.8,.735,0],'steel');
   }
   let containers = 0;
   for (const z of [-8.7, -5.3, -1.9, 1.9, 5.3, 8.7]) for (const x of [2.4, 4.1, 5.8]) for (let layer = 0; layer < (x === 4.1 ? 2 : 1); layer++) {
     containers++;
-    const color = (x < 3) === (z < 0) ? 'cargoBlue' : 'cargoRed';
+    const color = containers % 5 === 2 ? 'cargoSand' : containers % 7 === 1 ? 'cargoGreen' :
+      (x < 3) === (z < 0) ? 'cargoBlue' : 'cargoRed';
     const y = 1.25 + layer * 1.04;
     box([1.45, 1, 2.3], [x, y, z], color);
-    for (let i = 0; i < 4; i++) for (const side of [-1, 1]) box([.035, .95, .035], [x + side * .74, y, z - .84 + i * .56], color);
-    box([1.4, .035, .035], [x, y + .515, z - 1.12], 'steel');
+    for (const side of [-1, 1]) {
+      for(const end of [-1,1])box([.048, 1.02, .052], [x + side * .714, y, z + 1.136 * end], color);
+      box([1.4, .035, .035], [x, y + .515, z + 1.12 * side], 'steel');
+      box([.032,.91,.026],[x+side*.31,y,z+1.158],'steel');
+    }
+    box([.34,.21,.02],[x+.49,y+.26,z+1.155],'amber');
   }
   for (const [kind, geometries] of batches) {
     const mesh = new THREE.Mesh(mergeGeometries(geometries, false), kind === 'concrete' && assets.concrete ? materials[kind] : weather(materials[kind]));

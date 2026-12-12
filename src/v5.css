@@ -1,0 +1,84 @@
+/* 指挥桌保留直接开局，接力赛和个人档案放在地图一侧。 */
+.start-screen .start-shade {
+  background: linear-gradient(90deg, #071416ef, #08171999 36%, #07191d20 66%, #07171988),
+              linear-gradient(0deg,#07141794,transparent 44%,#07161a36);
+}
+.start-screen .start-content h1 { font-size: clamp(50px,5.6vw,88px); letter-spacing:.055em; margin:8px 0; }
+.start-screen .start-content h1 em { color:#e9d399; }
+.start-screen .menu-topline>span { letter-spacing:.09em; font-size:13px; }
+.start-screen .start-lede { color:#d8e3dc; font-size:15px; }
+.start-screen .quick-presets button { border-radius:5px; }
+.start-screen .quick-entry-links>button { color:#e1ece6; cursor:pointer; border:1px solid #81a19d70; }
+.start-screen .quick-entry-links>button:hover { background:#24413f; }
+.start-screen .quick-entry-actions .primary-btn { background:#e6c681; border:1px solid #ffe1a3; color:#142521; font-weight:700; }
+.start-screen .quick-entry-actions .primary-btn:hover { background:#fbe2ac; }
+.menu-rail { display:grid; min-width:0; gap:15px; margin-top:28px; }
+.menu-rail .commander-hub { margin:0; background:#0a191bea; border-radius:8px; }
+#relay-entry {
+  display:flex; overflow:hidden; min-height:192px; position:relative; align-items:center; border-radius:8px;
+  border:1px solid #c1d4c08a; background:#123743; text-align:left; color:#fff; cursor:pointer; isolation:isolate;
+  padding:20px 22px; font:inherit; width:100%;
+}
+#relay-entry:hover { border-color:#f1d59c; }
+.relay-art { position:absolute; inset:0; z-index:-2; overflow:hidden; }
+.relay-chart { display:block; width:82%; height:auto; position:absolute; top:50%; right:-9%; transform:translateY(-50%) rotate(-9deg); }
+#relay-entry::before { content:''; position:absolute; inset:0; background:linear-gradient(90deg,#07191efd 6%,#091f22ec 32%,#0a1e2277 58%,transparent); z-index:-1; }
+.relay-intro { display:grid; gap:6px; font-size:12px; text-shadow:0 1px 4px #0a1416; }
+.relay-intro small { font-size:11px; color:#a4e5d5; letter-spacing:.09em; }
+.relay-intro strong { font-size:27px; letter-spacing:.06em; }
+.relay-intro em { font-size:13px; margin-top:16px; color:#ffe0a0; font-style:normal; font-weight:600; }
+#field-controls div { flex-wrap:wrap; }
+#field-controls button[aria-pressed=true], #relay-panel button[aria-pressed=true] { background:#edd097; color:#17211f; }
+#relay-panel {
+  position:absolute; z-index:4; left:17px; top:154px; width:274px; padding:9px 11px;
+  border:1px solid #84a69a99; background:#0c1b1eea; color:#e7f3eb; font-size:12px;
+  border-radius:6px; box-shadow:0 5px 18px #020d0f33;
+}
+#relay-panel button { font:inherit; border:1px solid #9fc1bb42; background:#183130; color:#dfebe7; border-radius:4px; padding:6px; cursor:pointer; }
+#relay-panel button:enabled:hover { border-color:#cdebdf; }
+#relay-panel button:disabled { cursor:default; }
+#relay-panel [data-relay=fold] { display:flex; align-items:center; justify-content:space-between; width:100%; border:0; background:none; padding:0 3px; font-weight:600; color:#f3d8a0; }
+#relay-panel [data-relay=fold] span:after { content:' ▴'; }
+#relay-panel [data-relay=fold][aria-expanded=false] span:after { content:' ▾'; }
+#relay-panel b { font-size:19px; font-variant-numeric:tabular-nums; color:#88efce; }
+#relay-panel b:last-child { color:#ffad8a; }
+.relay-meter,.relay-sub,.relay-row { display:flex; gap:5px; align-items:center; justify-content:space-between; margin-top:7px; }
+.relay-meter i { flex:1; height:4px; background:linear-gradient(to right,#78dfbf var(--home),#334d47 var(--home)); }
+.relay-meter i+i { background:linear-gradient(to left,#ee916d var(--away),#4f3934 var(--away)); }
+#relay-panel .relay-sub { color:#bddad0; }
+#relay-help { padding:3px 9px!important; }
+.relay-row button { flex:1; white-space:nowrap; }
+.relay-jumps button { font-size:11px!important; }
+#relay-panel [data-relay=beacon] { width:100%; margin-top:6px; color:#ebd4a2; background:none; }
+#relay-entry[hidden], #relay-panel[hidden], #relay-body[hidden] { display:none; }
+.relay-report { border-left:3px solid #e2bf7b; padding:8px 13px; background:#142d2b; }
+.relay-report strong { color:#edd49f; font-size:19px; }
+#attack-alert:not([hidden])~#relay-panel { top:248px; }
+@media(max-width:800px), (max-height:610px) {
+  #relay-panel { top:auto; left:auto; right:10px; bottom:78px; max-width:calc(100% - 20px); max-height:calc(100% - 106px); overflow:auto; }
+  #relay-panel:not(:has(#relay-body:not([hidden]))) { width:192px; padding:5px 9px; }
+  #attack-alert:not([hidden])~#relay-panel { top:auto; }
+  #relay-panel .relay-row button { min-height:38px; }
+}
+@media(max-width:700px) {
+  .menu-rail { margin:0; gap:12px; }
+  #relay-entry { padding:14px 18px; min-height:122px; }
+  .relay-intro { gap:3px; }
+  .relay-intro strong { font-size:22px; }
+  .relay-intro em { margin-top:4px; }
+  .start-screen .start-content { padding-bottom:10px; }
+  .start-screen .peace-motto { display:none; }
+}
+@media(max-height:520px) {
+  #relay-panel { bottom:57px; max-height:calc(100% - 65px); }
+  .menu-rail { margin-top:0; }
+}
+
+@media (min-width:850px) {
+  #battlefield:has(#relay-panel:not([hidden])) #field-controls { left: max(100% + 6px, 282px); }
+}
+@media (min-width:801px) and (max-height:740px) {
+  #attack-alert:not([hidden])~#relay-panel { left:268px; top:158px; }
+  #field-controls:not([hidden]) { max-width:min(465px,calc(100vw - 278px)); }
+}
+#relay-panel:has([data-relay="fold"][aria-expanded=false]) { max-width:225px; }

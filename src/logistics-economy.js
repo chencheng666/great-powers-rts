@@ -1,3 +1,4 @@
+import { relayFactor, recordRelayDelivery } from './tidal-relay.js';
 import { unitRadius } from './unit-spacing.js';
 import { recordBattleEvent } from './battle-report.js';
 import { isLifeline, LIFELINE, FREIGHT_LANES, freightLanePoints, freightApproach } from './maritime-logistics.js';
@@ -96,7 +97,12 @@ export const logisticsEconomy = {
       if (isLifeline(this) && (route.side !== 0 || sea && route.seaControl.paused)) continue;
       if(isIslandWatch(this) && (!sea || !watchSummary(this).connected))continue;
       if(sea&&!theaterFreightReady(this))continue;
-      if (sea && !this.map.water || this.time < route[`next${channel}`]) continue;
+      const next = `next${channel}`;
+      if (this.relay && route[next] > this.time) {
+        // 调度持续影响剩余班次间隔，切换时保留已经完成的准备工作。
+        route[next] = Math.max(this.time, route[next] + dt * (1 - relayFactor(this.relay.slots[route.side], sea)));
+      }
+      if (sea && !this.map.water || this.time < route[next]) continue;
       // 同侧同类线路在上一班退出后才放行；延误不追补，不改变每批物资价值。
       if (this.economicFreight(route.side, type).length) continue;
       route[`next${channel}`] = this.time + (isLifeline(this) ? sea ? LIFELINE.seaInterval : LIFELINE.airInterval : SUPPLY_ROUTES[sea ? 'sea' : 'air'].interval);
@@ -183,19 +189,20 @@ export const logisticsEconomy = {
       f.dropFXAt = this.time + 2;
       this.effects.push({ type: 'supplyDrop', x: home.x + (u.owner ? -1 : 1) * home.size * .65, y: home.y + 18, owner: u.owner, age: 0, duration: 3 });
     }
-    f.progress += dt;
+    f.progress += this.relay ? dt * relayFactor(this.relay.slots[u.owner], sea) : dt;
     if (f.progress + 1e-6 < rule.unload) return;
     if (f.batch) {
       const control = this.logistics[u.owner].seaControl;
       if (control.receipts.includes(f.batch) || control.lostBatches.includes(f.batch)) { f.value = 0; f.phase = 'outbound'; return; }
       control.receipts.push(f.batch);
     }
+    const points = this.relay ? recordRelayDelivery(this, u.owner, sea, f.value) : 0;
     this.players[u.owner].credits += f.value;
     this.logistics[u.owner].delivered += f.value;
     if(u.type==='containerShip')this.logistics[u.owner].seaDelivered=(this.logistics[u.owner].seaDelivered||0)+f.value;
     recordBattleEvent(this,{kind:'delivered',owner:u.owner,type:u.type,value:f.value});
     this.effects.push({ type: 'capture', x: home.x, y: home.y, owner: u.owner, age: 0, duration: 1.2 });
-    if (u.owner === 0) this.events.notice?.(`${sea ? '集装箱船' : '后勤运输机'}卸货完成：+${f.value} 资金`);
+    if (u.owner === 0) this.events.notice?.(`${sea ? '集装箱船' : '后勤运输机'}卸货完成：+${f.value} 资金` + (points ? ` · 接力 +${points} 分` : ''));
     f.value = 0; f.phase = 'outbound'; f.progress = 0; f.blockedReason = 'outbound';
   },
 

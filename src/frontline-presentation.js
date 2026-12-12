@@ -4,26 +4,53 @@ import { roundedPart, mergeParts, craftedMaterial } from './model-craft.js';
 
 export function createFrontlineWarehouse(){
   const root=new THREE.Group();root.name='frontlineWarehouse';
-  const concrete=craftedMaterial('仓储混凝土','#9c9d8d','coating',.94,.05),steel=craftedMaterial('仓储钢板','#73887e','coating',.8,.25);
+  const concrete=craftedMaterial('仓储混凝土','#a6a697','concrete',.94,.05),steel=craftedMaterial('仓储钢板','#73887e','cladding',.8,.25);
   const dark=new THREE.MeshStandardMaterial({name:'仓门阴影',color:'#354846',roughness:.92});
   const team=new THREE.MeshStandardMaterial({name:'阵营标识',color:'#64d8e4',emissive:'#64d8e4',emissiveIntensity:.18});
   const yellow=new THREE.MeshStandardMaterial({name:'仓库安全线',color:'#d4be78',roughness:.88});
   const box=(m,size,p,angle=0)=>{const mesh=new THREE.Mesh(Math.min(...size)>.24 ? roundedPart(size,.07) : new THREE.BoxGeometry(...size),m);mesh.position.set(...p);mesh.rotation.z=angle;mesh.castShadow=true;mesh.receiveShadow=true;root.add(mesh);};
   box(concrete,[7.1,.18,7.2],[0,.12,0]);box(concrete,[5.6,1.8,3.8],[-.35,1.1,-1]);
-  for(const side of [-1,1])box(steel,[3.1,.12,4.1],[-.35+side*1.4,2.25,-1],-side*.16);
+  for(const side of [-1,1]){
+    box(steel,[3.1,.12,4.1],[-.35+side*1.4,2.25,-1],-side*.16);
+    // 山墙封边和长条采光窗沿屋脊对称排布。
+    for(const z of [-.19,-1.84]){
+      box(dark,[.68,.12,1.07],[-.35+side*1.03,2.37,z],-side*.16);
+      for(const dz of [-.46,0,.46])box(steel,[.7,.04,.037],[-.35+side*1.03,2.433,z+dz],-side*.16);
+    }
+    for(const z of [-2.96,.96]){
+      box(concrete,[2.76,.38,.06],[-.35+side*1.36,2.06,z],-side*.16);
+      box(steel,[.068,1.92,.067],[-.35+side*2.73,1.11,z]);
+    }
+    box(steel,[.12,.11,4.18],[-.35+side*2.91,2.01,-1]);
+  }
+  box(steel,[.25,.1,4.18],[-.35,2.502,-1]);
   for(let x=-2.8;x<2.3;x+=.35)box(steel,[.035,1.7,.035],[x,1.12,.93]);
   for(const x of [-1.9,-.15,1.6]){
     box(dark,[1.25,1.45,.08],[x,.95,.95]);
     for(let y=.42;y<1.55;y+=.17)box(steel,[1.2,.035,.06],[x,y,1.01]);
     box(yellow,[1.4,.018,.07],[x,.23,2.7]);
     box(concrete,[1.45,.3,.6],[x,.27,1.35]);
+    box(steel,[1.52,.08,.58],[x,1.77,1.23]);
+    for(const side of [-1,1]){
+      box(dark,[.09,.2,.06],[x+.56*side,.30,1.67]);
+      box(yellow,[.071,.51,.071],[x+.75*side,.46,1.49]);
+      box(dark,[.073,.09,.073],[x+.75*side,.58,1.49]);
+    }
   }
   for(let i=0;i<6;i++){
-    const x=-2.55+i%3*.9,z=2+Math.floor(i/3)*.8;
-    box(steel,[.68,.55,.55],[x,.48,z]);box(yellow,[.06,.56,.56],[x,.48,z]);
+    const x=-2.82+i%3*.9,z=2.09+Math.floor(i/3)*.91;
+    box(steel,[.68,.55,.55],[x,.55,z]);
+    for(const side of [-1,1]){
+      box(concrete,[.11,.08,.61],[x+.24*side,.25,z]);
+      box(yellow,[.037,.56,.56],[x+.208*side,.55,z]);
+    }
   }
   for(const x of [2.6,3.2]){
     const tank=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,.8,12),steel);tank.position.set(x,.62,2.3);root.add(tank);
+    for(const y of [.37,.88]){
+      const band=new THREE.Mesh(new THREE.CylinderGeometry(.229,.229,.042,12,1,true),dark);
+      band.position.set(x,y,2.3);root.add(band);
+    }
   }
   box(team,[2.8,.18,.05],[-.35,1.94,.98]);root.userData.frontlineWarehouse=true;
   return mergeParts(root);
