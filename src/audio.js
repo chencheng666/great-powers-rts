@@ -1,3 +1,4 @@
+import { ShipSounds } from './ship-sounds.js';
 import { SnowAmbience } from './snow-ambience.js';
 import { AdaptiveBattleMusic, battleMusicIntensity } from './adaptive-music.js';
 import { SoundEffects } from './sound-effects.js';
@@ -36,6 +37,7 @@ export class GameAudio {
       this.musicBus.connect(this.master); this.effectsBus.connect(this.master); this.voiceBus.connect(this.master);
       this.nuclearAlarm = new NuclearAlarm(ctx, this.effectsBus);
       this.soundEffects = new SoundEffects(ctx, this.effectsBus);
+      this.shipSounds = new ShipSounds(ctx, this.effectsBus, () => this.soundEffects.loopBuffer('ship'));
       this.snowAmbience = new SnowAmbience(ctx,this.effectsBus);
       this.radioFilter = ctx.createBiquadFilter(); this.radioFilter.type = 'lowpass'; this.radioFilter.frequency.value = 4700; this.radioFilter.connect(this.voiceBus);
       this.applySettings();
@@ -105,7 +107,7 @@ export class GameAudio {
   }
 
   stopBattle() {
-    this.soundEffects?.stop(); this.snowAmbience?.stop(); this.movement.reset();
+    this.soundEffects?.stop(); this.snowAmbience?.stop(); this.shipSounds?.stop(); this.movement.reset();
     this.movementTime = 0; this.musicPollGame = null; this.musicPollTrack = null; this.listener = null;
     this.session++; this.active = false; this.paused = false; this.scene = null;
     this.nuclearWarning = false; this.nuclearAlarm?.setActive(false);
@@ -133,6 +135,7 @@ export class GameAudio {
     if (!this.context) return;
     const time = this.context.currentTime, settings = this.settings;
     if (settings.muted || !settings.master || !settings.effects) { this.soundEffects?.stop(); this.snowAmbience?.silence(); this.movement.reset(); }
+    if (this.paused || this.hidden || settings.muted || !settings.master || !settings.effects) this.shipSounds?.stop();
     this.master.gain.setTargetAtTime(settings.muted || this.hidden ? 0 : settings.master, time, .04);
     const alarm = nuclearAlarmAudible({ active: this.active, paused: this.paused, wanted: this.nuclearWarning, settings });
     this.nuclearAlarm?.setActive(alarm);
@@ -278,6 +281,7 @@ export class GameAudio {
     }
     if(this.reverbMap!==game.map){this.soundEffects?.reverb?.setTerrain(game.map);this.reverbMap=game.map;}
     if (!audible) {
+      this.shipSounds?.stop();
       if (this.soundEffects?.loops.size) this.soundEffects.syncMovement([]);
       if (this.movement.positions.size) this.movement.reset();
       this.movementTime = 0;
@@ -286,7 +290,13 @@ export class GameAudio {
     // 环境与移动声的平滑都由音频节点完成；只按 20 Hz 更新位置，瞬态声音仍即时触发。
     this.movementTime += dt;
     if (this.movementTime < .05) return;
-    this.soundEffects?.syncMovement(this.movement.sample(game, listener, this.movementTime));
+    let groups = this.movement.sample(game, listener, this.movementTime);
+    if (listener?.getShipSoundState && this.shipSounds) {
+      // 与可见浪花使用同一份运动状态，不额外叠放通用船声，保留独立的潜航声。
+      this.shipSounds.update(listener.getShipSoundState(), !!this.currentVoice || this.nuclearWarning);
+      if (groups.some(group => group.kind === 'ship')) groups = groups.filter(group => group.kind !== 'ship');
+    } else this.shipSounds?.stop();
+    this.soundEffects?.syncMovement(groups);
     this.movementTime = 0;
     for (const transition of this.movement.drainTransitions()) this.soundEffects?.play(transition.style, { ...soundPosition(transition.point, listener), owner: transition.owner, phase: 'movement' });
   }

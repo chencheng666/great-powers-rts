@@ -18,7 +18,7 @@ import { healthBarPresentation, healthBarBudget } from './health-bar-presentatio
 import { readPresentation, groundPresentationFactor, selectionTolerance, nearestScreenSelection, personnelRoleMark } from './unit-presentation.js';
 import { drawPersonnelBadge } from './personnel-identity.js';
 import { weaponMountYaw } from './radar-models.js';
-import { shipWakePose, paintShipWake } from './ship-wake.js';
+import { WakeSurface, queueShip } from './wake-surface.js';
 import { AIRCRAFT_LENGTHS, airframeScale, flightScaleFactor, unitModelScale, presentationRadius, aircraftCruiseHeight, aircraftGroundFactor, CARRIER_DECK_HEIGHT, CARRIER_MODEL_LENGTH } from './model-scale.js';
 import { carrierAirGroupLabel } from './carrier-airgroup.js';
 import { growthAppearance } from './growth-rewards.js';
@@ -1173,7 +1173,9 @@ export class Renderer {
     const bounds = new THREE.Box3().setFromObject(model), topHeight = bounds.max.y;
     this.modelEffectHeights ||= new Map();
     if (entity.kind === 'unit' && !this.game.map.future) this.modelEffectHeights.set(entity.type, Math.max(2, topHeight * .65));
-    const wakeStern = Math.max(35, -bounds.min.x + 8), wakeBeam = bounds.max.z - bounds.min.z;
+    const hull = UNITS[entity.type]?.tags.includes('ship') ? {
+      stern: Math.max(1, -bounds.min.x), bow: Math.max(1, bounds.max.x), beam: Math.max(4, bounds.max.z - bounds.min.z)
+    } : null;
     const rotors = []; model.traverse(object => { if (/^rotor_\d+_/.test(object.name)) rotors.push(object); });
     let submergedMaterials = null;
     if (entity.type === 'submarine') {
@@ -1205,7 +1207,7 @@ export class Renderer {
     model.traverse(mesh => { if (mesh.isMesh) damageMeshes.push({ mesh, original: mesh.material }); });
     const tracks = []; model.traverse(object => { if (object.isInstancedMesh && object.name.startsWith('track_belt_')) tracks.push(object); });
     const propeller = UNITS[entity.type]?.tags.includes('ship') ? model.getObjectByName('naval_propeller') : null;
-    const value = { propeller, localResources, support, model, ring, identity, entity, scale, groundClearance, airShadow, wakeStern, wakeBeam, sprite, entrance, exhausts, topHeight, submergedMaterials, damageDetail, damageMeshes, personnelLOD: distantPersonnel, lodJoints, damageStage: 0, heading: entity.angle, lastX: entity.x, lastY: entity.y, trackX: entity.x, trackY: entity.y, trailAt: 0, smokeAt: 0, healthEcho: entity.hp / entity.maxHp, healthAt: this.game.time, airDefenseRadar: model.getObjectByName('air_defense_radar'), weapon: model.getObjectByName('weapon'), barrel: model.getObjectByName('barrel'), upperBody: model.getObjectByName('upper_body'), weaponPose: model.getObjectByName('weapon_pose'), tracks, legs: [model.getObjectByName('leg_left'), model.getObjectByName('leg_right')].filter(Boolean), rotors, bank: 0, pitch: 0, deckModels: new Map() }; this.entities.set(entity.id, value); return value;
+    const value = { propeller, localResources, support, model, ring, identity, entity, scale, groundClearance, airShadow, hull, sprite, entrance, exhausts, topHeight, submergedMaterials, damageDetail, damageMeshes, personnelLOD: distantPersonnel, lodJoints, damageStage: 0, heading: entity.angle, lastX: entity.x, lastY: entity.y, trackX: entity.x, trackY: entity.y, trailAt: 0, smokeAt: 0, healthEcho: entity.hp / entity.maxHp, healthAt: this.game.time, airDefenseRadar: model.getObjectByName('air_defense_radar'), weapon: model.getObjectByName('weapon'), barrel: model.getObjectByName('barrel'), upperBody: model.getObjectByName('upper_body'), weaponPose: model.getObjectByName('weapon_pose'), tracks, legs: [model.getObjectByName('leg_left'), model.getObjectByName('leg_right')].filter(Boolean), rotors, bank: 0, pitch: 0, deckModels: new Map() }; this.entities.set(entity.id, value); return value;
   }
 
   setDamageStage(entry, stage) {
@@ -1323,7 +1325,12 @@ export class Renderer {
     return point;
   }
 
+  getShipSoundState() {
+    return this.disposed ? null : this.wakes?.sound ?? null;
+  }
+
   updateEntities(now) {
+    const ships = [];
     const dt = this.game.paused ? 0 : Math.min(.05, Math.max(0, (now - (this.lastEntityFrame ?? now)) / 1000)); this.lastEntityFrame = now;
     const entities = [...this.game.buildings, ...this.game.units];
     const active = new Set(), visibleIds = new Set(), framed = new Set(), framedUnits = [];
@@ -1354,6 +1361,7 @@ export class Renderer {
       if (!visible) {
         if (cached) {
           cached.entity = entity;
+          cached.track?.clear();
           cached.model.visible = cached.identity.visible = cached.ring.visible = false;
           if (cached.airShadow) cached.airShadow.visible = false;
           if (cached.support) cached.support.visible = false;
@@ -1600,29 +1608,13 @@ export class Renderer {
         entry.entrance.door.scale.y = Math.max(.03, 1 - open); entry.entrance.door.position.y = entry.entrance.height - 2 - (entry.entrance.height - 4) * (1 - open) / 2;
         entry.entrance.lampMaterial.emissiveIntensity = entity.active ? .9 + Math.sin(now * .005) * .4 : .4;
       }
-      if (entity.kind === 'unit' && visible && moving && this.game.time >= entry.trailAt && this.trails.length < 100) {
-        const tags = UNITS[entity.type].tags, ship = tags.includes('ship');
-        if (!tags.includes('air') && !tags.includes('infantry') && !tags.includes('submerged')) {
-          let sprite;
-          if (ship) {
-            this.waterTrailGeometry ||= this.track(new THREE.PlaneGeometry(1, 1));
-            if (!this.shipWakeTexture) {
-              const canvas = makeCanvas(256, 128); paintShipWake(canvas.getContext('2d'));
-              this.shipWakeTexture = this.track(new THREE.CanvasTexture(canvas));
-            }
-            sprite = new THREE.Mesh(this.waterTrailGeometry, new THREE.MeshBasicMaterial({ map: this.shipWakeTexture, color: '#d4e9e9', transparent: true, depthWrite: false, opacity: .34 }));
-            sprite.rotation.x = -Math.PI / 2; sprite.rotation.z = -entry.heading; sprite.renderOrder = 3;
-          } else {
-            this.smokeField.emit({x:entity.x-Math.cos(entity.angle)*16,y:height+2,z:entity.y-Math.sin(entity.angle)*16,size:7,life:1.6,density:.2,rise:2,wind:.6,color:this.game.map.climate==='cold'?[.53,.57,.57]:[.43,.35,.24],start:this.game.time});entry.trailAt=this.game.time+.22;
-          }
-          if(sprite){
-          const offset = ship ? entry.wakeStern : 20;
-          const wake = ship ? shipWakePose(entity.x, entity.y, entry.heading, offset, entry.wakeBeam) : null;
-          sprite.position.set(wake?.x ?? entity.x - Math.cos(entity.angle) * offset, ship ? 2.4 : height + 3, wake?.y ?? entity.y - Math.sin(entity.angle) * offset);
-          sprite.scale.set(wake?.length ?? 13, wake?.width ?? 13, 1); sprite.material.opacity = ship ? .34 : .15;
-          this.scene.add(sprite); this.trails.push({ sprite, baseY: sprite.position.y, start: this.game.time, ship, wake }); entry.trailAt = this.game.time + (ship ? .28 : .14);
-          }
-        }
+      if (entry.hull && this.ocean) {
+        if (submerged || entity.embarkedIn || entity.stowed) entry.track?.clear();
+        else queueShip(ships, entry, UNITS[entity.type].speed, this.field?.id === entity.id, this.game.time);
+      } else if (entity.kind === 'unit' && moving && this.game.time >= entry.trailAt && this.trails.length < 100 &&
+          !UNITS[entity.type].tags.some(t => ['air', 'infantry', 'ship', 'submerged'].includes(t))) {
+        this.smokeField.emit({x:entity.x-Math.cos(entity.angle)*16,y:height+2,z:entity.y-Math.sin(entity.angle)*16,size:7,life:1.6,density:.2,rise:2,wind:.6,color:this.game.map.climate==='cold'?[.53,.57,.57]:[.43,.35,.24],start:this.game.time});
+        entry.trailAt = this.game.time + .22;
       }
       if (entity.kind === 'unit') this.updateTerrainContact(entry, visible);
       if (entity.kind === 'unit' && visible && moving && !UNITS[entity.type].tags.some(tag => ['air', 'ship', 'infantry'].includes(tag)) && Math.hypot(entity.x - entry.trackX, entity.y - entry.trackY) >= 13) {
@@ -1654,6 +1646,8 @@ export class Renderer {
       if (entry.airShadow) { this.scene.remove(entry.airShadow); entry.airShadow.material.dispose(); }
       entry.exhausts.forEach(sprite => sprite.material.dispose()); this.scene.remove(entry.model, entry.ring, entry.identity); this.removeFoundation(id); this.addLossWreck(entry);if(entry.support)this.scene.remove(entry.support);if(entry.deliveryCanopy)this.scene.remove(entry.deliveryCanopy);entry.localResources?.forEach(r=>r.dispose());this.entities.delete(id);
     }
+    if (ships.length && !this.wakes) this.wakes = new WakeSurface(this);
+    this.wakes?.update(this, ships);
     this.updateShipwrecks();
     this.updateSiteOwners();
     for (const { ore, model } of this.ores) { model.visible = ore.amount > 0 && this.game.hasExploredFor(0, ore.x, ore.y); model.scale.setScalar(22 * (.55 + .45 * ore.amount / ore.max)); }
@@ -1772,7 +1766,6 @@ export class Renderer {
       if (age > lifetime || trail.sourceEntity && !damagePresentation(trail.sourceEntity).smoke) { this.releaseTrail(trail.sprite); return false; }
       const size = trail.damageSize ? trail.damageSize * (1 + age * .65) : trail.explosionSize ? trail.explosionSize * (.6 + Math.max(0, age) * 1.2) : trail.muzzle ? 7 + age * 9 : trail.ship ? 25 + age * 13 : trail.missile ? 14 + age * 14 : 13 + age * 12;
       trail.sprite.scale.set(size, trail.ship ? 8 + age * 4 : size, 1); trail.sprite.material.opacity = Math.max(0, 1 - Math.max(0, age) / lifetime) * (trail.torpedo ? .42 : trail.damage ? .65 : trail.muzzle ? .2 : trail.ship ? .34 : trail.missile ? .38 : .15);
-      if (trail.wake) trail.sprite.scale.set(trail.wake.length * (1 + age * .15), trail.wake.width * (1 + age * .2), 1);
       if (trail.damageFire) trail.sprite.material.opacity = Math.max(0, 1 - age / lifetime) * .8;
       if (!trail.ship) trail.sprite.position.y = trail.baseY + age * (trail.damage ? 13 : 3);
       trail.sprite.visible = this.game.isVisibleFor(0, trail.sprite.position.x, trail.sprite.position.z); return true;

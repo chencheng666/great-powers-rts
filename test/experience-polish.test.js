@@ -92,7 +92,8 @@ test('舰艉尾流始终在后方，八个航向及大小舰船均不越过船�
   for(const stern of [35,80,200])for(let i=0;i<8;i++){
     const heading=i*Math.PI/4,wake=shipWakePose(500,500,heading,stern);
     const behind=(500-wake.x)*Math.cos(heading)+(500-wake.y)*Math.sin(heading);
-    assert.ok(behind>=stern&&Number.isFinite(wake.rotation)); assert.ok(wake.length<=100&&wake.width<=42);
+    assert.ok(Math.abs(behind-stern)<1e-6);
+    assert.ok(Math.abs((500-wake.x)*wake.sin-(500-wake.y)*wake.cos)<1e-6);
   }
 });
 

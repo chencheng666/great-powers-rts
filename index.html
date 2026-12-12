@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171d1b" />
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/official/official-emblem-180.png" />
-    <title>大国崛起 5.0 | 潮汐接力</title>
+    <title>大国崛起 5.0.1 | 潮汐接力</title>
   </head>
   <body>
     <div id="app">
@@ -42,7 +42,7 @@
         <label class="audio-voice"><span>播报音色</span><select id="audio-voice" aria-label="播报音色"><option value="auto">系统默认中文</option><option value="portable">内置男声电台（合成）</option><option value="portable-female">内置女声电台（合成）</option></select></label>
         <label class="audio-level"><span>战场音效</span><input type="range" min="0" max="100" step="1" data-audio="effects" aria-label="战场音效音量"><output data-audio-value="effects"></output></label>
         <button id="audio-effects-test" class="secondary-btn" title="试听坦克炮声">试听音效</button>
-        <p id="audio-effects-status" role="status" class="audio-effects-status">枪炮、爆炸与移动声均由战场音效控制</p>
+        <p id="audio-effects-status" role="status" class="audio-effects-status">移动声、航行水声和战斗音效都在这里调节</p>
         <button id="audio-test" class="secondary-btn" title="试听中文播报"><i data-lucide="audio-lines"></i>试听中文</button>
       </section>
 
@@ -113,13 +113,13 @@
       <div id="start-screen" class="start-screen">
         <div class="start-backdrop"><video id="menu-background-video" muted loop playsinline preload="none" aria-hidden="true"></video></div>
         <div class="start-shade"></div>
-        <header class="menu-topline"><span>大国崛起 5.0 · 潮汐接力</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
+        <header class="menu-topline"><span>大国崛起 5.0.1 · 潮汐接力</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
         <div class="start-content">
           <section class="menu-intro" aria-label="游戏介绍">
             <div class="start-kicker"><span class="live-dot"></span> 现代即时战略</div>
             <h1>大国<em>崛起</em></h1>
             <p class="start-lede">从雪岭到海湾，建起基地，接通补给线。</p>
-            <div class="quick-entry"><div class="quick-presets" role="group" aria-label="推荐玩法"><button type="button" data-quick-preset="land" aria-pressed="false">新手入门</button><button type="button" data-quick-preset="snow" aria-pressed="true">雪岭入海</button><button type="button" data-quick-preset="cai" aria-pressed="false">CAI 专属</button></div><p id="quick-entry-description">雪岭入海 · 你与5个电脑阵营 · 雪山、河谷、湿地与海湾会战</p><div class="quick-entry-actions"><button id="quick-start-btn" type="button" class="primary-btn"><i data-lucide="play"></i> 开始游戏</button><button id="quick-continue-btn" type="button" class="secondary-btn" hidden><i data-lucide="folder-open"></i> 继续战局</button></div><output id="quick-entry-status" role="status" hidden></output><div class="quick-entry-links"><button id="mode-guide-jump" type="button" class="secondary-btn">更多战场与规则</button><button type="button" id="quick-campaign-btn">连续战役</button><button id="quick-voyage-btn" type="button" class="secondary-btn" title="从护航舰登场，跟随首艘货船抵港">随船试航</button><button id="quick-challenge-btn" type="button" class="secondary-btn">作战任务</button><button id="quick-online-btn" type="button" class="secondary-btn">联网对战</button></div><small class="entry-privacy">单机可直接试玩；联网时会记录匿名游玩时长和版本，用于改进体验。</small></div>
+            <div class="quick-entry"><div class="quick-presets" role="group" aria-label="推荐玩法"><button type="button" data-quick-preset="land" aria-pressed="false">新手入门</button><button type="button" data-quick-preset="snow" aria-pressed="true">雪岭入海</button><button type="button" data-quick-preset="cai" aria-pressed="false">CAI 专属</button></div><p id="quick-entry-description">雪岭入海 · 你与5个电脑阵营 · 雪山、河谷、湿地与海湾会战</p><div class="quick-entry-actions"><button id="quick-start-btn" type="button" class="primary-btn"><i data-lucide="play"></i> 开始游戏</button><button id="quick-continue-btn" type="button" class="secondary-btn" hidden><i data-lucide="folder-open"></i> 继续战局</button></div><output id="quick-entry-status" role="status" hidden></output><div class="quick-entry-links"><button id="mode-guide-jump" type="button" class="secondary-btn">更多战场与规则</button><button type="button" id="quick-campaign-btn">连续战役</button><button id="quick-voyage-btn" type="button" class="secondary-btn" title="跟随首艘货船破浪进港，听推进与拍浪声">随船试航</button><button id="quick-challenge-btn" type="button" class="secondary-btn">作战任务</button><button id="quick-online-btn" type="button" class="secondary-btn">联网对战</button></div><small class="entry-privacy">单机可直接试玩；联网时会记录匿名游玩时长和版本，用于改进体验。</small></div>
             <blockquote class="peace-motto">故国虽大，好战必亡；<br>天下虽安，忘战必危。<cite>——《司马法·仁本》</cite></blockquote>
           </section>
           <div class="menu-rail">

@@ -91,6 +91,8 @@ export function updateOceanReflection(renderer,now,count){
     renderer.scene.updateMatrixWorld(true);
     for(const entry of renderer.entities.values())for(const object of [entry.identity,entry.ring,entry.airShadow])if(object?.visible){hidden.push(object);object.visible=false;}
     for(const batch of renderer.identityBatches?.batches.values()||[])if(batch.mesh.visible){hidden.push(batch.mesh);batch.mesh.visible=false;}
+    // 水面自身的泡沫不能再烘进镜面反射。
+    for(const layer of [renderer.wakes?.foam, renderer.wakes?.spray])if(layer?.visible){hidden.push(layer);layer.visible=false;}
     water.visible=false;const oldAuto=renderer.webgl.shadowMap.autoUpdate;renderer.webgl.shadowMap.autoUpdate=false;
     try{renderer.oceanMirror.onBeforeRender(renderer.webgl,renderer.scene,renderer.viewCamera);}finally{renderer.webgl.shadowMap.autoUpdate=oldAuto;}
     ocean.reflection.value=renderer.oceanMirror.getRenderTarget().texture;
