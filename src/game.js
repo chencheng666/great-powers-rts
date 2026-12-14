@@ -51,6 +51,8 @@ import { navalPath, nearestSeaPoint } from './island-navigation.js';
 import { updateIslandCapture } from './island-watch.js';
 import { theaterFacility, theaterCaptureTarget, updateTheaterEngineer, protectedPassenger, recordTheaterMining } from './theater-operations.js';
 
+const FRONTLINE_PATH_BUDGET = 3;
+const EMPTY_PATH_RETRY = .3;
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const random = (min, max) => min + Math.random() * (max - min);
@@ -259,7 +261,9 @@ export class Game {
         ...(frontlineEnabled(this)?[['airfield',480,540]]:[['power',320,595],['barracks',195,875],['factory',460,705]]),
         ...(this.map.water && !this.map.combinedArms ? [['dock', ['ocean', 'archipelago'].includes(this.mapId) ? 950 : 850, 720]] : [])
       ]) {
-        const [bx, by] = type==='dock'&&this.battlefieldScale!==1 ? [(this.map.dockZones[side].x1+this.map.dockZones[side].x2)/2,this.homeY] : mirror(x, y); this.addBuilding(side, type, bx, by);
+        const airfield = type === 'airfield' && this.map.airfieldStarts?.[side];
+        const [bx, by] = airfield || (type==='dock'&&this.battlefieldScale!==1 ? [(this.map.dockZones[side].x1+this.map.dockZones[side].x2)/2,this.homeY] : mirror(x, y));
+        this.addBuilding(side, type, bx, by);
       }
       for (const [type, x, y] of [
         ...(this.economyMode === 'mining' ? [['harvester', 405, 940], ['harvester', 440, 485]] : []),
@@ -695,7 +699,20 @@ export class Game {
     this.collectingHits = false;
     this.collectingMoves = false;
     this.unitIndex = new UnitSpatialIndex(this.units);
+    // 上帧排队的请求先领名额，仍按原顺序移动和碰撞。停下、撤销或消失的单位不再占队。
+    if (this.pathWaitlist?.size) {
+      const moving = new Set(this.pendingMoves.map(move => move.unit.id));
+      this.reservedPaths ??= new Set();
+      for (const id of this.pathWaitlist) {
+        if (!moving.has(id)) this.pathWaitlist.delete(id);
+        else if (this.reservedPaths.size < FRONTLINE_PATH_BUDGET) {
+          this.pathWaitlist.delete(id);
+          this.reservedPaths.add(id);
+        }
+      }
+    }
     for (const move of this.pendingMoves) if (move.unit.hp > 0) this.moveUnitNow(move.unit, move.goal, move.dt, move.stopDistance);
+    this.reservedPaths?.clear();
     separateUnits(this.units, dt, (unit, point) => this.canOccupyUnit(unit, point), this.time, (unit, other) => unit.lastMovedAt === this.time && canCrush(unit, other, this));
     this.unitIndex = null;
     for (const hit of this.pendingHits) this.applyHit(hit);
@@ -1424,13 +1441,19 @@ export class Game {
       u.pathTimer = 0; u.avoidRepathAt = this.time + .3;
     }
     const goalCell = `${Math.floor(goal.x / this.world.cell)},${Math.floor(goal.y / this.world.cell)}`;
-    if (!u.path.length || u.pathTimer <= 0 || u.pathGoal !== goalCell) {
-      if(frontlineEnabled(this)&&this.collectingMoves===false&&this.pathRequests>=3){
-        if(!u.path.length||u.pathGoal!==goalCell)return;
-      }else{
-        this.pathRequests=(this.pathRequests||0)+1;
+    const frontline = frontlineEnabled(this);
+    // 同格收尾或暂时无路时短暂复用空结果，仍逐步检查碰撞。换目标或重新下令立即失效。
+    const retryLater = frontline && u.pathTimer > 0 && u.pathTimer <= EMPTY_PATH_RETRY;
+    if ((!u.path.length && !retryLater) || u.pathTimer <= 0 || u.pathGoal !== goalCell) {
+      this.reservedPaths?.delete(u.id);
+      if (frontline && this.collectingMoves === false && this.pathRequests + (this.reservedPaths?.size || 0) >= FRONTLINE_PATH_BUDGET) {
+        this.pathWaitlist ??= new Set();
+        this.pathWaitlist.add(u.id);
+        if (!u.path.length || u.pathGoal !== goalCell) return;
+      } else {
+        this.pathRequests = (this.pathRequests || 0) + 1;
         u.path = this.findPath(u, goal, stopDistance, blockers);
-        u.pathTimer = frontlineEnabled(this)?3.6+(u.id%7)*.13:1.4+random(0,.3);
+        u.pathTimer = frontline ? (u.path.length ? 3.6 + (u.id % 7) * .13 : EMPTY_PATH_RETRY) : 1.4 + random(0,.3);
         u.pathGoal = goalCell;
       }
     }

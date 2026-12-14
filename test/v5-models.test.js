@@ -67,6 +67,13 @@ test('货运机彩绘有独立 UV，窗框贴图可复用，通用机体与货�
   assert.equal(cargo.userData.cargoLivery,'GP-05');
   assert.equal(shell.material.map.userData.surfaceKind,'cargo');
   assert.equal(shell.material.map.channel,1);
+  const pixels = shell.material.map.image.data;
+  let graphite = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const r = pixels[i], g = pixels[i+1], b = pixels[i+2];
+    if (r >= 55 && b < 139 && b-r < 26 && r <= g && g <= b) graphite++;
+  }
+  assert.ok(graphite > pixels.length / 4 * .9, '货运机应以冷调深灰蒙皮为主');
   const {uv,uv1}=shell.geometry.attributes;
   assert.equal(uv1.count,uv.count);
   assert.notEqual(uv,uv1);

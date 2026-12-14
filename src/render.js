@@ -36,9 +36,11 @@ import { architectureLayout, CAMERA_ELEVATION } from './architecture.js';
 import { productionExit } from './battlefield-details.js';
 import { healthVisual, showHealthBar, teamVisual } from './team-visuals.js';
 import { layoutHealthBars } from './health-layout.js';
+import { bridgeShipMarkers, drawBridgeShips, pickBridgeShip } from './bridge-ships.js';
 import { unitRadius } from './unit-spacing.js';
 import { equipmentModel } from './equipment.js';
 import { isLunarRobot } from './lunar-robots.js';
+import { projectileDisplayScale } from './surge-field.js';
 import { projectileFlightPose } from './projectile-flight.js';
 import { weatherState } from './tactical-rules.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -154,7 +156,7 @@ export class Renderer {
     try { if (localStorage.getItem('great-powers-battle-view') === 'tactical') this.viewMode = 'tactical'; } catch { /* 不支持存储时仍可切换视角。 */ }
     this.cameraElevation = battleElevation(this.viewMode); this.cameraAzimuth = battleAzimuth(this.viewMode); this.wrecks = []; this.cosmeticEffects = []; this.damageMaterials = new Map(); this.damageTemplates = new Map();
     this.pointer = null; this.dragBox = null; this.lastMinimap = 0; this.lastFog = -1000;
-    this.entities = new Map(); this.effects = new Map(); this.environment = []; this.bridges = []; this.trails = []; this.ownedResources = [];
+    this.entities = new Map(); this.effects = new Map(); this.environment = []; this.bridges = []; this.bridgeDecks = []; this.bridgeShips = []; this.trails = []; this.ownedResources = [];
     // 上下文的抗锯齿属性创建后不能切换，流畅与精细均保留轮廓抗锯齿。
     this.webgl = createGameRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     // 返回菜单或读档时复用同一画布，先清理上一渲染器遗留的 WebGL 绑定。
@@ -415,7 +417,8 @@ export class Renderer {
   }
 
   updateFoundation(entity, visible) {
-    if (entity.type === 'dock') return;
+    // 港口和现代机场有独立铺装，通用地基会截断跑道和滑行线。
+    if (entity.type === 'dock' || (entity.type === 'airfield' && !this.game.map.future)) return;
     let slot = this.foundationSlots.get(entity.id);
     if (slot === undefined) {
       slot = this.foundationFree.pop() ?? this.foundationNext++;
@@ -534,6 +537,8 @@ export class Renderer {
         const mesh = new THREE.Mesh(this.track(mergeGeometries(geometries)), material); mesh.position.set((west + east) / 2, 0, z); mesh.castShadow = true; mesh.receiveShadow = true;
         this.scene.add(mesh); this.bridges.push(mesh); geometries.forEach(geometry => geometry.dispose());
       }
+      this.bridgeDecks.push({ mesh: this.bridges[batchStart], x1: west, x2: east, y1: bridge.y1, y2: bridge.y2,
+        bottom: 14.5 + lift, top: 26.9 + lift });
     }
   }
 
@@ -1055,10 +1060,10 @@ export class Renderer {
     });
     this.raycaster.layers.enable(1);
     const hits = this.raycaster.intersectObjects(targets, false);
-    if (!hits.length) return null;
-    let model = hits[0].object;
+    let model = hits[0]?.object;
     while (model && !model.userData.entity) model = model.parent;
-    return model?.userData.entity || null;
+    const direct = model?.userData.entity || null;
+    return pickBridgeShip(this, x, y, direct);
   }
   selectionCenter({ entity, model, displayTopHeight, topHeight }) {
     return this.worldToScreen(entity.x, entity.y, model.position.y + (displayTopHeight ?? topHeight) * .5);
@@ -1117,7 +1122,7 @@ export class Renderer {
     if (harbor?.berthCount) support = createCaiPiers(entity, harbor, trackLocal);
     else if (entity.type === 'dock' && frontlineEnabled(this.game)) support = createFrontlinePiers(this.game, entity, trackLocal);
     if (support) this.scene.add(support);
-    if (entity.type === 'airfield' && !this.game.map.future) groundAirfieldPavement(model, entity, (x, y) => this.elevation(x, y), resource => localResources.push(resource));
+    if (entity.type === 'airfield' && !this.game.map.future) groundAirfieldPavement(model, entity, (x, y) => this.elevation(x, y), resource => localResources.push(resource), this.game.map);
     const unscaledBounds = new THREE.Box3().setFromObject(model), size = unscaledBounds.getSize(new THREE.Vector3());
     const groundClearance = Math.max(0, -unscaledBounds.min.y);
     const scale = entity.kind === 'building' ? entity.size / 7.2 : unitModelScale(entity.type, size, UNIT_SCALE[entity.type], this.game.map.future);
@@ -1558,7 +1563,7 @@ export class Renderer {
       }
       const submerged = entity.type === 'submarine' && entry.submergedMaterials?.[0]?.mesh.material === entry.submergedMaterials?.[0]?.hidden;
       entry.identity.visible = identityVisible(entity, visible, submerged);
-      entry.identity.position.set(entity.x, UNITS[entity.type]?.tags.includes('ship') ? Math.max(0, this.elevation(entity.x, entity.y)) + 2 : this.elevation(entity.x, entity.y) + 1.4, entity.y);
+      entry.identity.position.set(entity.x, entry.hull ? 2 : this.elevation(entity.x, entity.y) + 1.4, entity.y);
       if (entity.type === 'carrier') {
         const parked = entity.passengers.map(id => this.game.getEntity(id)).filter(p => p?.hp > 0);
         const display=entity.deckAircraft||parked,slots=carrierSlots(this.game.carrierAircraft(entity));
@@ -1759,6 +1764,15 @@ export class Renderer {
     return this.elevation(x, y) + (BUILDINGS[type] ? 28 : !this.game.map.future && this.modelEffectHeights?.has(type) ? this.modelEffectHeights.get(type) : type === 'tank' ? 21.3 : tags.includes('infantry') ? 15.5 : 18);
   }
 
+  releaseEffect(group) {
+    group.traverse(item => {
+      // Sprite 四边形由 Three 全局共享，碎片实例则需要单独回收矩阵缓冲。
+      if (item.isInstancedMesh) item.dispose();
+      if (!item.isSprite && item.geometry && item.geometry !== this.selectionGeometry) item.geometry.dispose();
+      item.material?.dispose();
+    });
+  }
+
   updateEffects() {
     this.trails = this.trails.filter(trail => {
       const age = this.game.time - trail.start;
@@ -1804,7 +1818,7 @@ export class Renderer {
           for (const [x, z] of [[-10,-10],[-10,10],[10,-10],[10,10]]) group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, 27, z), new THREE.Vector3(x * .45, 6, z * .45)]), new THREE.LineBasicMaterial({ color: '#ccd7cf' })));
         }
         else if (['order', 'build', 'capture', 'ability', 'jam', 'sonar'].includes(effect.type)) group.add(new THREE.Mesh(this.selectionGeometry, new THREE.MeshBasicMaterial({ color: effect.type === 'jam' ? '#c2a4ff' : effect.type === 'sonar' ? '#83ccd9' : effect.owner === 1 ? '#fb7968' : '#8cdff0', transparent: true, depthWrite: false })));
-        group.position.set(effect.x, effect.height ?? (effect.surface === 'ground' ? this.elevation(effect.x,effect.y) + 8 : effect.surface === 'water' ? 4 : ['hit','explosion'].includes(effect.type) ? this.effectHeight(effect.targetType,effect.x,effect.y) : this.elevation(effect.x,effect.y)+2), effect.y); this.scene.add(group); this.effects.set(effect, group);
+        group.position.set(effect.x, group.userData.impactHeight ?? effect.height ?? (effect.surface === 'ground' ? this.elevation(effect.x,effect.y) + 8 : effect.surface === 'water' ? 4 : this.elevation(effect.x,effect.y)+2), effect.y); this.scene.add(group); this.effects.set(effect, group);
         if (effect.type === 'sonar') group.position.y = 3;
       }
       if (effect.type==='nuclearBlast')animateDeterrenceBlast(effect,group);
@@ -1824,7 +1838,7 @@ export class Renderer {
         group.children.forEach(mesh => { mesh.material.transparent = true; mesh.material.opacity = t > .8 ? (1 - t) * 5 : 1; });
       } else if (group.children[0]) { const pulse = ['jam', 'sonar'].includes(effect.type), radius = pulse ? effect.size * t : effect.type === 'ability' ? 245 * Math.min(1, t * 2) : 10 + t * 24; group.children[0].scale.set(radius, 1, radius); group.children[0].material.opacity = (1 - t) * (pulse ? .3 : 1); }
     }
-    for (const [effect, group] of this.effects) if (!current.has(effect)) { group.traverse(item => { if (item.geometry && item.geometry !== this.selectionGeometry) item.geometry.dispose(); if (item.material) item.material.dispose(); }); this.scene.remove(group); this.effects.delete(effect); }
+    for (const [effect, group] of this.effects) if (!current.has(effect)) { this.releaseEffect(group); this.scene.remove(group); this.effects.delete(effect); }
     this.updateCombatAtmosphere();
     this.smokeField?.update(this.game.time,{visible:(x,z)=>this.game.isVisibleFor(0,x,z),sourceAlive:source=>damagePresentation(source).smoke&&this.game.canSeeEntity(0,source),high:this.quality==='high'&&this.adaptiveRender.scale>.8});
   }
@@ -1836,7 +1850,8 @@ export class Renderer {
       if (p.finished) continue;
       active.add(p.id);
       let model = this.projectileModels.get(p.id);
-      if (!model) {
+      const fresh = !model;
+      if (fresh) {
         const color = teamVisual(p.owner,0,this.game).color;
         if (['wing', 'loitering'].includes(p.kind)) {
           model = createModel(p.kind === 'wing' ? 'strike' : 'drone', color);
@@ -1852,7 +1867,6 @@ export class Renderer {
           }
           model = this.munitionTemplates.get(p.kind).clone();
           if (p.kind === 'nuclear') {
-            model.scale.setScalar(3.2);
             const warhead = new THREE.Mesh(this.track(new THREE.CapsuleGeometry(1.7, 5, 4, 12)), this.track(new THREE.MeshStandardMaterial({ color: '#c9d0ce', roughness: .6, metalness: .35 })));
             warhead.rotation.z = -Math.PI / 2; warhead.name = 'strategic-warhead'; warhead.visible = false; model.add(warhead); model.userData.warhead = warhead;
           }
@@ -1862,6 +1876,23 @@ export class Renderer {
         this.scene.add(model); this.projectileModels.set(p.id, model);
       }
       model.visible = p.kind==='nuclear'||p.owner === 0 || this.game.isVisibleFor(0, p.x, p.y);
+      const scale = projectileDisplayScale(p.kind, this.camera.zoom, this.field);
+      if (scale) model.scale.setScalar(scale);
+      // 只在首次看见起始帧时产生焰光。切换视野或读档到飞行中段不补播。
+      if (fresh && model.visible && p.age <= (this.game.online ? .21 : .16) && ['nuclear','ballistic','rocket','missile'].includes(p.kind)) {
+        const x = p.startX, y = p.startY;
+        if (this.game.isVisibleFor(0, x, y)) {
+          const heavy = scale > 3;
+          const height = Math.max(this.elevation(x, y) + 8, p.sourceHeight || 20);
+          const time = this.game.time - p.age;
+          const water = p.flightRole === 'sub-launched';
+          this.surgeField.emit(x, y, water ? 4 : height, heavy ? 49 : 19, (this.game.fxTime ?? this.game.time) - p.age, water ? 'water' : 'launch');
+          if (!water) {
+            this.combatFlash(x, y, height, '#ffb76f', heavy ? 14500 : 3600, heavy ? .2 : .12);
+            this.smokeField.emit({ x, y:height, z:y, size:heavy ? 23 : 10, density:.62, life:heavy ? 2.5 : 1.15, start:time, rise:8, spread:12 });
+          }
+        }
+      }
       if (p.kind === 'nuclear' && model.userData.warhead) {
         const terminal = p.age / DETERRENCE.flight >= .6;
         for (const child of model.children) child.visible = child === model.userData.warhead ? terminal : !terminal;
@@ -1877,6 +1908,8 @@ export class Renderer {
       }
       if(['nuclear','ballistic','rocket','missile'].includes(p.kind))this.ballisticTrails.sample(p.id,{x:p.x,y:height,z:p.y},this.game.time,{visible:model.visible,heavy:['nuclear','ballistic'].includes(p.kind)});
     }
+    this.surgeField.update(this.game.fxTime ?? this.game.time, (x,y) => this.game.isVisibleFor(0,x,y),
+      this.mobileBudget || this.adaptiveRender.scale < .8 || this.effects.size > 32);
     this.ballisticTrails.update(this.game.time,{active,visible:(x,z)=>this.game.isVisibleFor(0,x,z)});
     for (const [id, model] of this.projectileModels) if (!active.has(id)) { model.children.at(-1)?.material?.dispose(); this.scene.remove(model); this.projectileModels.delete(id); }
   }
@@ -1884,6 +1917,7 @@ export class Renderer {
   drawOverlay() {
     if(this.terrainMesh?.material.userData.landscapeUniforms?.geoTime)this.terrainMesh.material.userData.landscapeUniforms.geoTime.value=this.game.time;
     const ctx = this.overlay; ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
+    this.bridgeShips = bridgeShipMarkers(this);
     if (!this.field?.chase) this.drawPersonnelMarkers();
     if(this.game.map.snowToSea){
       const weather=snowEnvironment(this.game.map,this.center.x,this.center.y,this.game.time),snow=weather.snowfall>.12;
@@ -1946,6 +1980,7 @@ export class Renderer {
     });
     this.repairBadges = layoutHealthBars(repairs, this.viewport, obstacles);
     this.healthBars = layoutHealthBars(bars, this.viewport, [...obstacles, ...this.repairBadges], healthBarBudget(this.viewport));
+    if (this.bridgeShips.length) drawBridgeShips(this, [...obstacles, ...this.repairBadges, ...this.healthBars]);
     for (const bar of this.healthBars) {
       const { entity, x, y, width, numeric, ammo } = bar, top = y + (numeric ? 12 : 0), style = healthVisual(entity.owner, bar.ratio,0,this.game);
       if (bar.priority >= 5 && (Math.abs(x + width / 2 - bar.anchorX) > 12 || Math.abs(y + bar.height - bar.anchorY) > 12)) {
@@ -2279,7 +2314,7 @@ export class Renderer {
       // 本局生成的画布不再保留大块原生像素；共享图片与数据贴图不在此处改动。
       if(resource.isCanvasTexture&&resource.image?.getContext&&resource.image!==this.canvas){resource.image.width=resource.image.height=1;}
     });
-    this.effects.forEach(group => group.traverse(item => { if (item.geometry && item.geometry !== this.selectionGeometry) item.geometry.dispose(); if (item.material) item.material.dispose(); }));
+    this.effects.forEach(group => this.releaseEffect(group));
     this.minimapTerrain.width = this.minimapTerrain.height = 1;
     this.fallbackParticleTextures.forEach(texture=>texture.dispose()); this.overlayCanvas.remove(); this.webgl.dispose();
     // 只在退局时等待已提交的 GPU 清理，避免紧接着重开大地图出现双份峰值。

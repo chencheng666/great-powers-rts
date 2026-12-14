@@ -40,3 +40,45 @@ test('寻路进度缓存不进入任何席位的快照，新命令清除旧的�
   assert.equal(u.navigationAttempts, undefined);
   assert.equal(u.order.formation, undefined, '单车精确移动不应自动改派为编队停车');
 });
+
+test('雪岭丁字路口两辆车连续改令，前排单位反复寻路时后车也能及时起步', () => {
+  const g = new Game('china', 'russia', {}, { mapId: 'snowtosea', victoryMode: 'control' });
+  const first = g.addUnit(0, 'tank', 2100, 1250);
+  const busy = [1200, 1500, 1800].map(x => g.addUnit(0, 'tank', x, 1780));
+  const last = g.addUnit(0, 'tank', 2200, 1250);
+  // 大陆车辆无法直接到达河口港岛。三条无解路线恰好可用完一帧的寻路预算。
+  const sendToIsland = () => {
+    for (const u of busy) { g.selected = [u.id]; g.command(4080, 5120); }
+  };
+  for (const [x, y] of [[2500, 1100], [2400, 1450]]) {
+    sendToIsland();
+    g.selected = [first.id, last.id]; g.command(x, y);
+    const starts = [first, last].map(u => ({ x: u.x, y: u.y }));
+    for (let tick = 0; tick < 10; tick++) {
+      // 模拟前面的单位继续改令，排队的后车必须仍有机会拿到路径。
+      if (tick === 1) sendToIsland();
+      g.update(.05);
+      assert(g.pathRequests <= 3);
+      for (const u of [first, last, ...busy]) assert(g.canOccupyUnit(u, u));
+      assert(Math.hypot(first.x - last.x, first.y - last.y) >= unitRadius(first) + unitRadius(last));
+    }
+    [first, last].forEach((u, i) => assert(Math.hypot(u.x - starts[i].x, u.y - starts[i].y) > 12, '两辆车都应及时响应'));
+  }
+});
+
+test('雪岭寻路排队只存在于当前模拟，存档恢复后按当前命令重新申请', () => {
+  const g = new Game('china', 'russia', {}, { mapId: 'snowtosea', victoryMode: 'control' });
+  const group = g.ownedUnits(0).filter(u => ['rifle', 'tank'].includes(u.type));
+  g.selected = group.map(u => u.id); g.command(2050, 1270);
+  g.update(.05);
+  assert.equal(g.pathRequests, 3);
+  const rear = group.at(-1);
+  assert(g.pathWaitlist.has(rear.id));
+  const save = g.toSave();
+  assert(!('pathWaitlist' in save.state) && !('reservedPaths' in save.state));
+  const restored = Game.fromSave(save);
+  restored.paused = false;
+  for (let i = 0; i < 8; i++) restored.update(.05);
+  const moved = restored.getEntity(rear.id);
+  assert(Math.hypot(moved.x - rear.x, moved.y - rear.y) > 8);
+});

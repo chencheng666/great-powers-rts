@@ -49,6 +49,8 @@ export class OnlineGame extends Game {
     };
     sync('units',true);sync('buildings');for(const key of ['ore','oil','beacons','resourceSites'])sync(key);
     this.players=v.players;this.spectator=!!v.spectator; this.time=v.time; this._serverPaused=v.paused;this.room=payload.room;
+    // 两帧快照之间推进短促的装饰特效。只追到下个快照附近，重连后以服务端时钟为准。
+    this.fxTime = initial || v.paused ? v.time : Math.max(v.time, this.fxTime);
     this.battleReport = v.battleReport || null;
     this.fog=unpackFog(v.fog); this.fogs=this.players.map((_,i)=>i===0?this.fog:{...this.fog,visible:Array(this.fog.visible.length).fill(false),explored:Array(this.fog.visible.length).fill(false)});
     this.pendingBuilding=this.players[0].readyBuilding||null;if(!this.pendingBuilding)this.placingBuilding=false;
@@ -71,7 +73,9 @@ export class OnlineGame extends Game {
     if(!v.running&&!ended&&!initial)this.events.end?.(v.winner);
   }
   update(dt) {
-    if(!this.paused)for(const u of this.units)interpolateMotion(u,dt);
+    if (this.paused) return;
+    this.fxTime = Math.min(this.time + .22, this.fxTime + dt);
+    for(const u of this.units)interpolateMotion(u,dt);
     this.effects.forEach(e=>e.age+=dt);this.effects=this.effects.filter(e=>e.age<e.duration);
     this.attackAlerts=this.attackAlerts.filter(e=>this.time-e.at<8).slice(-12);
   }

@@ -8,13 +8,14 @@ export const cargoGrounded = cargo => ['roll', 'taxiIn', 'unload', 'taxiOut', 't
 
 export function cargoAirfieldRoute(home, world) {
   const scale = home.size / 7.2;
+  const { cargoLaneX, cargoStopZ } = AIRFIELD_LAYOUT;
   const side = home.x < world.width / 2 ? 1 : -1;
   const point = (x, y = AIRFIELD_LAYOUT.runwayZ) => ({ x: home.x + side * x * scale, y: home.y + y * scale });
   const edge = x => Math.max(45, Math.min(world.width - 45, x));
   const gate = point(-25), exit = point(-27);
   gate.x = edge(gate.x); exit.x = edge(exit.x);
   return {
-    gate, touchdown: point(-11.4), turn: point(9.8), apron: point(9.8, 8.7), unload: point(9.8, 12),
+    gate, touchdown: point(-11.4), turn: point(cargoLaneX), apron: point(cargoLaneX, cargoStopZ), unload: point(cargoLaneX, 12),
     lift: point(-12.5), exit,
   };
 }

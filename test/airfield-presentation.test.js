@@ -97,3 +97,72 @@ test('返场末段平滑抬头拉平，接地及巡航水平且边界连续', ()
   for (const f of [0, .1, .3, .85, 1]) assert.ok(Math.abs(pitch(f - .00001) - pitch(f + .00001)) < .0001);
   for (let f = 0; f <= 1; f += .01) assert.ok(pitch(f) >= -.070001 && pitch(f) <= .060001);
 });
+
+test('雪岭六方跑道全长连续，公路避开机坪，临岸旧存档保持原坐标且机位在水面上', async () => {
+  const { Game } = await import('../src/game.js');
+  const { onMapRoad } = await import('../src/map-scenery.js');
+  const { snowElevation } = await import('../src/snow-to-sea.js');
+  const game = new Game('china', 'russia', {}, { mapId: 'snowtosea' });
+  const elevation = (x, z) => snowElevation(game.map, x, z);
+  const model = refineAirfieldRunway(new THREE.Group());
+  const runway = model.getObjectByName('固定翼跑道');
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0));
+  const surface = name => runway.children.find(m => m.material.name === name);
+  for (let x = -12.5; x <= 12.5; x += .25) {
+    ray.ray.origin.set(x, 2, AIRFIELD_LAYOUT.runwayZ);
+    assert.ok(ray.intersectObject(surface('跑道沥青')).length);
+    assert.equal(ray.intersectObject(surface('机坪混凝土')).length, 0);
+  }
+  const homes = game.buildings.filter(b => b.type === 'airfield');
+  assert.equal(homes.length, 6);
+  for (const home of homes) {
+    const scale = home.size / 7.2;
+    for (const name of ['跑道沥青', '机坪混凝土']) {
+      const p = surface(name).geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = home.x + scale * p.getX(i), z = home.y + scale * p.getZ(i);
+        assert.equal(onMapRoad(game.map, x, z, 10), false, '公路侵入第' + (home.owner + 1) + '方机场');
+        assert.ok(elevation(x, z) > 0);
+      }
+    }
+  }
+  const old = game.ownedBuildings(5, 'airfield')[0];
+  Object.assign(old, { x: 5985, y: 4340 });
+  const restored = Game.fromSave(game.toSave());
+  const home = restored.ownedBuildings(5, 'airfield')[0];
+  assert.deepEqual([home.x,home.y], [5985,4340]);
+  groundAirfieldPavement(model, home, elevation, undefined, restored.map);
+  const scale = home.size / 7.2;
+  for (let slot = 3; slot < 6; slot++) {
+    const plane = { ...airfieldParking(home, slot), owner: home.owner };
+    const ground = elevation(plane.x, plane.y);
+    assert.ok(ground < 0);
+    ray.ray.origin.set((plane.x-home.x)/scale, 2, (plane.y-home.y)/scale);
+    const [hit] = ray.intersectObject(surface('机坪混凝土'));
+    const top = elevation(home.x,home.y) + hit.point.y * scale;
+    assert.ok(top > 0);
+    assert.ok(Math.abs(top - airfieldSurfaceHeight(restored, plane, ground)) < .001);
+  }
+});
+
+test('六机位滑行通道与左右货机转弯点共用实际调度折点', async () => {
+  const { airfieldTaxiRoute } = await import('../src/airfield-rules.js');
+  const { cargoAirfieldRoute } = await import('../src/cargo-airfield.js');
+  const runway = refineAirfieldRunway(new THREE.Group()).getObjectByName('固定翼跑道');
+  const lines = runway.children.find(m => m.material.name === '滑行引导线');
+  const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0));
+  for (const x of [500, 1500]) {
+    const home = { x, y: 500, size: 128, owner: Number(x > 1000) }, scale = home.size / 7.2;
+    const cargo = cargoAirfieldRoute(home, { width: 2000 });
+    const paths = Array.from({length:6}, (_, i) => airfieldTaxiRoute(home, i));
+    for (const path of [...paths, [cargo.turn, cargo.apron]]) {
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        for (let f = .1; f < 1; f += .2) {
+          ray.ray.origin.set((a.x + (b.x-a.x)*f - home.x)/scale, 2, (a.y + (b.y-a.y)*f - home.y)/scale);
+          assert.ok(ray.intersectObject(lines).length);
+        }
+      }
+    }
+  }
+});

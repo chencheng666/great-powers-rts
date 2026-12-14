@@ -44,10 +44,77 @@ export const SOUND_PROFILES = {
 const ALIASES = { amphibious:'patrol', cruise: 'missile', fighter: 'missile', strike: 'missile', navalFighter: 'missile', navalStrike: 'missile', aegis: 'missile', abm: 'missile', destroyer: 'missile', helicopter: 'missile' };
 export function soundProfile(style) { return SOUND_PROFILES[ALIASES[style] || style] || null; }
 
+const LAYERS = {
+  tank: 'report', turret: 'report', elite: 'report', frigate: 'report',
+  missile: 'rush', rocket: 'rush', ballistic: 'rush', nuclearLaunch: 'rush',
+  explosiveImpact: 'blast', largeImpact: 'blast', sabotageBlast: 'blast', nuclearImpact: 'blast',
+  vehicleDestroyed: 'blast', buildingDestroyed: 'blast', aircraftDestroyed: 'blast',
+  waterImpact: 'water', shipDestroyed: 'water',
+};
+
+// 瞬态、低频、气流和散落声合成到同一声道。沿用现有空间定位与地形混响，不额外占用声部。
+function renderLayers(p, family, samples, rate) {
+  const water = family === 'water', rush = family === 'rush', short = family === 'report';
+  const filter = hz => 1 - Math.exp(-2 * Math.PI * hz / rate);
+  const bassRate = filter(155), midRate = filter(water ? 1850 : 1080), dcRate = filter(24);
+  const noiseGain = Math.sqrt(rate / 32000);
+  const drop = Math.exp(-(short ? 31 : 19) / rate);
+  const snapDecay = Math.exp(-(water ? 42 : 62) / rate);
+  const bodyDecay = Math.exp(-4.7 / (rate * p.duration)), tailDecay = Math.exp(-2.8 / (rate * p.duration));
+  const pitch = Math.min(164, p.tone), floor = Math.max(38, Math.min(68, p.end));
+  const reflection = Math.round(rate * (short ? .067 : .105));
+  let seed = 731 + Math.round(p.duration * 1000) + p.tone, phase = 0, bass = 0, mid = 0, dc = 0;
+  let bend = 1, snap = 1, body = 1, tail = 1, spray = 0, nextSpray = Math.floor(rate * .09);
+  const sprayDecay = Math.exp(-68 / rate);
+  for (let i = 1; i < samples.length - 1; i++) {
+    const t = i / rate, age = t / p.duration;
+    seed = (Math.imul(seed, 1664525) + 1013904223) | 0;
+    const noise = (seed >>> 0) / 2147483648 - 1;
+    bass += (noise - bass) * bassRate;
+    mid += (noise - mid) * midRate;
+    dc += (bass - dc) * dcRate;
+    const low = (bass - dc) * noiseGain, grit = (mid - bass) * noiseGain, hiss = noise - mid;
+    // 首击快速下弯，保留一层泛音，让小扬声器也能听到重量。
+    phase += 2 * Math.PI * (floor + (pitch - floor) * bend) / rate;
+    const thump = (Math.sin(phase) * .52 + Math.sin(phase * 2) * .14) * body;
+    let value = (hiss * (water ? .24 : .54) + grit * 1.05) * snap;
+    if (rush) {
+      // 先短促点火再推起气流，起伏跟随噪声，密集发射时不叠加重复脉冲。
+      const swell = Math.min(1, t * 16) * (1 - age) * (1 - age);
+      value += thump * .56 + ((low * 2.3 + grit * 1.25) + hiss * p.high * .36) * swell;
+    } else {
+      value += thump + (low * (2.4 + p.low) + grit * (.36 + p.high)) * tail;
+      if (water) {
+        // 水柱回落稍晚于撞击；独立的疏密变化让碎水声与干地余响可分辨。
+        if (i >= nextSpray) {
+          spray = .55 + noise * .45;
+          nextSpray = i + Math.round(rate * (.024 + .014 * noise));
+        }
+        const fall = Math.max(0, Math.min(1, (t - .065) * 7)) * (1 - age);
+        value += (grit * .8 + hiss * .3) * (.48 + spray) * fall;
+        spray *= sprayDecay;
+      } else if (i >= reflection) {
+        // 低电平迟到声随尾部一同衰减，避免把一次事件听成多次。
+        value += samples[i - reflection] / p.level * .18 * (1 - age);
+      }
+    }
+    const fade = Math.min(1, t * 550, (samples.length - 1 - i) / (rate * .055));
+    // 原来以多个短脉冲组成的声音改成连贯尾声后，收窄其持续响度，给同期语音留出余量。
+    const level = p.pulse ? p.level * (.56 + .35 * body) : p.level;
+    samples[i] = fade * level * 1.3 * Math.tanh(value / 1.3);
+    bend *= drop; snap *= snapDecay; body *= bodyDecay; tail *= tailDecay;
+  }
+  return samples;
+}
+
 export function synthesizeSound(style, sampleRate = 44100) {
-  const p = soundProfile(style);
+  const key = ALIASES[style] || style, p = soundProfile(key);
   if (!p) return null;
-  const samples = new Float32Array(Math.ceil(sampleRate * p.duration));
+  return renderSound(key, p, sampleRate, new Float32Array(Math.ceil(sampleRate * p.duration)));
+}
+
+function renderSound(style, p, sampleRate, samples) {
+  if (LAYERS[style]) return renderLayers(p, LAYERS[style], samples, sampleRate);
   let seed = 731, low = 0, phase = 0;
   for (let i = 0; i < samples.length; i++) {
     const t = i / sampleRate, progress = t / p.duration;
@@ -126,10 +193,13 @@ export class SoundEffects {
   buffer(style) {
     const key = ALIASES[style] || style;
     if (!this.buffers.has(key)) {
-      const data = synthesizeSound(key, this.context.sampleRate);
-      if (!data) return null;
-      const buffer = this.context.createBuffer(1, data.length, this.context.sampleRate);
-      buffer.getChannelData(0).set(data); this.buffers.set(key, buffer);
+      const p = soundProfile(key);
+      if (!p) return null;
+      // 直接写入缓存。分层短声限制在 32 kHz，避免高采样率设备在第一次触发时分配双份波形。
+      const rate = LAYERS[key] ? Math.min(32000, this.context.sampleRate) : this.context.sampleRate;
+      const buffer = this.context.createBuffer(1, Math.ceil(rate * p.duration), rate);
+      renderSound(key, p, rate, buffer.getChannelData(0));
+      this.buffers.set(key, buffer);
     }
     return this.buffers.get(key);
   }

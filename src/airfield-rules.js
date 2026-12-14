@@ -1,6 +1,6 @@
 import { UNITS } from './data.js';
 
-export const AIRFIELD_LAYOUT = Object.freeze({ runwayHalfLength: 12.6, runwayZ: 2.1, runwayHalfWidth: 1.2, apronHalfWidth: 7.2, apronEnd: 13.6, pavementTop: .06 });
+export const AIRFIELD_LAYOUT = Object.freeze({ runwayHalfLength: 12.6, runwayZ: 2.1, runwayHalfWidth: 1.2, apronHalfWidth: 7.2, apronEnd: 13.6, cargoLaneX: 9.8, cargoStopZ: 8.7, pavementTop: .06 });
 export function onAirfieldPavement(x, z) {
   return Math.abs(x) <= AIRFIELD_LAYOUT.runwayHalfLength && Math.abs(z - AIRFIELD_LAYOUT.runwayZ) <= AIRFIELD_LAYOUT.runwayHalfWidth
     || Math.abs(x) <= AIRFIELD_LAYOUT.apronHalfWidth && z >= 3.25 && z <= AIRFIELD_LAYOUT.apronEnd
@@ -14,7 +14,7 @@ export function runwayAircraft(type, future = false) {
 }
 
 export function airfieldApron(home) {
-  return { x: home.x, y: home.y + home.size / 7.2 * 2.1 };
+  return { x: home.x, y: home.y + home.size / 7.2 * AIRFIELD_LAYOUT.runwayZ };
 }
 
 export function airfieldDeparture(home, type) {
@@ -51,11 +51,15 @@ export function airfieldParking(home, slot) {
   return { x: apron.x + (column - 1) * 100, y: apron.y + 88 + row * 95,
     angle: home.owner ? -Math.PI * 3 / 4 : Math.PI / 4 };
 }
+// 地面引导线和实际滑行共用折点，后排从前排机位之间通过。
+export function airfieldTaxiRoute(home, slot) {
+  const apron = airfieldApron(home), parking = airfieldParking(home, slot);
+  const laneX = slot >= 3 ? parking.x + (slot % 3 === 2 ? -50 : 50) : parking.x;
+  return [{ x: laneX, y: apron.y }, { x: laneX, y: parking.y }, parking];
+}
+
 export function taxiAirfield(game, unit, home, dt, outbound) {
-  const ops = unit.airfieldOps, apron = airfieldApron(home), parking = airfieldParking(home, ops.slot);
-  const farRow = ops.slot >= 3;
-  const laneX = farRow ? parking.x + (ops.slot % 3 === 2 ? -50 : 50) : parking.x;
-  const route = [{ x: laneX, y: apron.y }, { x: laneX, y: parking.y }, parking];
+  const ops = unit.airfieldOps, route = airfieldTaxiRoute(home, ops.slot);
   if (outbound) route.reverse(), route.shift();
   if (ops.taxiOutbound !== outbound) { ops.taxiStep = 0; ops.taxiOutbound = outbound; }
   const target = route[ops.taxiStep ?? 0];

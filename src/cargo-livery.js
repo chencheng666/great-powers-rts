@@ -43,33 +43,34 @@ export function cargoPaint() {
   if (cargo) return cargo;
   const skin = surfaceMaps('aircraft').map.image.data;
   const data = new Uint8Array(1024*256*4);
-  const cream = [244,247,238], navy = [34,77,99], brass = [252,175,47];
-  const dark = [26,47,55], gray = [108,127,130];
+  // 机背、机腹、翼尖与尾徽使用同一套冷灰色阶，保留可辨认的浅色舷号。
+  const graphite = [101,111,118], lower = [78,87,94], trim = [116,126,131];
+  const dark = [40,50,57], gray = [69,78,84], ink = [191,198,197];
   for (let y=0;y<256;y++) for(let x=0;x<1024;x++) {
     const i = (y * 1024 + x) * 4;
     const grain = skin[(y*256 + x%256)*4] / 239;
-    let tint = cream;
+    let tint = graphite;
     if (x < 768) {
       const h = Math.min(y,255-y), sweep = h - Math.max(0,305-x)*.124;
-      if (sweep < 60) tint = navy;
-      if (sweep >= 51 && sweep < 56) tint = brass;
+      if (sweep < 60) tint = lower;
+      if (sweep >= 51 && sweep < 56) tint = trim;
       if (x > 732) tint = dark;
       if (x > 328 && x < 485 && h >= 72 && h < 80 && x%31 < 16) tint = dark;
       if (x > 617 && x < 651 && h > 53 && h < 89) {
         const edge = Math.min(x-617,651-x,h-53,89-h);
-        tint = edge <= 2 ? gray : h > 75 && h < 83 && x > 625 && x < 643 ? dark : cream;
+        tint = edge <= 2 ? gray : h > 75 && h < 83 && x > 625 && x < 643 ? dark : graphite;
       }
-      if (stencil(y > 127 ? 607-x : x-489,h-65)) tint = navy;
+      if (stencil(y > 127 ? 607-x : x-489,h-65)) tint = ink;
       if (x > 210 && x < 292 && h >= 61 && h <= 84) {
         const d = x + Math.abs(h-72)*1.65;
-        if ((d>244 && d<254) || (d>262 && d<272)) tint=brass;
+        if ((d>244 && d<254) || (d>262 && d<272)) tint=trim;
       }
     } else if (y >= 128) {
       const stripe = y + (x-768)*.16;
-      tint = stripe < 164 ? cream : stripe < 172 || stripe > 245 ? brass : navy;
+      tint = stripe < 164 ? graphite : stripe < 172 || stripe > 245 ? trim : lower;
       const d = x + Math.abs(y-204)*1.2;
-      if ((d>904 && d<923) || (d>938 && d<957)) tint = cream;
-    } else if (y < 11 || y > 116) tint = y < 7 || y > 120 ? navy : brass;
+      if ((d>904 && d<923) || (d>938 && d<957)) tint = ink;
+    } else if (y < 11 || y > 116) tint = y < 7 || y > 120 ? lower : trim;
     for(let c=0;c<3;c++)data[i+c] = Math.min(255,grain*tint[c]);
     data[i+3]=255;
   }

@@ -1,7 +1,7 @@
-import { UNITS } from './data.js';
+import { BUILDINGS, UNITS } from './data.js';
 import * as THREE from 'three';
 import { craftedMaterial, mergeParts } from './model-craft.js';
-import { runwayAircraft, AIRFIELD_LAYOUT, onAirfieldPavement } from './airfield-rules.js';
+import { runwayAircraft, AIRFIELD_LAYOUT, AIRFIELD_SLOTS, airfieldTaxiRoute, onAirfieldPavement } from './airfield-rules.js';
 import { aircraftGroundFactor } from './model-scale.js';
 
 const clamp = value => Math.max(0, Math.min(1, value));
@@ -10,12 +10,15 @@ export function fixedWingPresentation(type, future = false) {
   return runwayAircraft(type, future);
 }
 
+// 雪岭基地的平地标高为 8，渲染接地偏移为 1。临岸部分由铺装侧壁承托，飞机与标线共用同一标高。
+const pavementGround = (map, height) => map?.snowToSea ? Math.max(9, height) : height;
+
 export function airfieldSurfaceHeight(game, entity, groundHeight) {
   const pavement = game.ownedBuildings?.(entity.owner, 'airfield').find(b => {
     const scale = b.size / 7.2;
     return onAirfieldPavement((entity.x - b.x) / scale, (entity.y - b.y) / scale);
   });
-  return groundHeight + (pavement ? pavement.size / 7.2 * AIRFIELD_LAYOUT.pavementTop : 0);
+  return pavement ? pavementGround(game.map, groundHeight) + pavement.size / 7.2 * AIRFIELD_LAYOUT.pavementTop : groundHeight;
 }
 
 export function aircraftGroundHeight(game, entity, entry, groundHeight) {
@@ -76,56 +79,86 @@ export function fixedWingHeight(game, entity, entry, groundHeight, cruiseHeight,
 export function refineAirfieldRunway(model) {
   if (model.userData.runwayVersion) return model;
   const runway = new THREE.Group(); runway.name = '固定翼跑道';
-  const pavement = craftedMaterial('跑道沥青', '#454e51', 'runway', .95, .02);
-  const apron = craftedMaterial('机坪混凝土', '#89918a', 'concrete', .97, .01);
+  const pavement = craftedMaterial('跑道沥青', '#555e63', 'runway', .95, .02);
+  const apron = craftedMaterial('机坪混凝土', '#949c99', 'concrete', .97, .01);
   const white = new THREE.MeshStandardMaterial({ name: '跑道标线', color: '#e2e7df', roughness: .85 });
   const yellow = new THREE.MeshStandardMaterial({ name: '滑行引导线', color: '#d8bb62', roughness: .85 });
   const light = new THREE.MeshStandardMaterial({ name: '跑道边灯', color: '#9cd8eb', emissive: '#9cd8eb', emissiveIntensity: .5 });
+  const { runwayHalfLength, runwayHalfWidth, runwayZ, apronHalfWidth, apronEnd, cargoLaneX, cargoStopZ, pavementTop } = AIRFIELD_LAYOUT;
   const part = (material, size, position, angle = 0) => {
+    const marking = material === white || material === yellow;
     const density = material === apron ? 1 : 2;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size, Math.max(1, Math.ceil(size[0] * density)), 1, Math.max(1, Math.ceil(size[2] * density))), material); mesh.position.set(...position); mesh.rotation.y = angle;
+    const sx = Math.max(1, Math.ceil(size[0] * density)), sz = Math.max(1, Math.ceil(size[2] * density));
+    // 标线只画朝上的一面，省下盒体侧壁与底面的开销，仍随地面分段贴合。
+    const geometry = marking ? new THREE.PlaneGeometry(size[0], size[2], sx, sz).rotateX(-Math.PI / 2)
+      : new THREE.BoxGeometry(...size, sx, 1, sz);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position); mesh.rotation.y = angle;
     if (material === apron) {
       // 同一块机坪不论切成几片，伸缩缝都在同一坐标系中对齐。
-      const { uv, position: p } = mesh.geometry.attributes;
+      const { uv, position: p } = geometry.attributes;
       for (let i = 0; i < p.count; i++) uv.setXY(i, (position[0] + p.getX(i)) / 6, (position[2] + p.getZ(i)) / 6);
     }
-    mesh.receiveShadow = true; runway.add(mesh);
+    runway.add(mesh);
   };
-  // 延长独立跑道，六个机位和滑行连接仍使用原有调度坐标。
-  part(pavement, [25.2, .05, 2.4], [0, .035, 2.1]);
-  // 沥青与机坪仅共边，避免近景出现同高度的两层表面闪烁。
-  part(apron, [14.4, .05, 10.3], [0, .035, 8.45]);
-  part(apron, [9.4, .05, 5.4], [0, .035, -1.8]);
-  for (const side of [-1, 1]) {
-    const x = side * 9.8;
-    part(apron, [5.3, .05, 8], [side * 9.85, .035, 7.3]);
-    part(yellow, [.065, .008, 6.6], [x, .069, 5.53]);
-    part(yellow, [3.9, .008, .11], [x, .069, 8.7]);
-  }
-  // 按调度槽位标 1–6 号，笔画与既有标线一起合批，不依赖字体或额外贴图。
-  const strokes = ['bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg'];
-  for (let slot = 0; slot < strokes.length; slot++) {
-    const x = (slot % 3 - 1) * 5.625, z = slot < 3 ? 7.05 : 12.4;
-    for (const key of strokes[slot]) {
+  const stripe = (material, x, z, width, depth, angle = 0) =>
+    part(material, [width, 0, depth], [x, pavementTop + (material === white ? .015 : .012), z], angle);
+  const slab = (material, x, width, start, end) =>
+    part(material, [width, .05, end - start], [x, pavementTop - .025, (start + end) / 2]);
+  const near = runwayZ - runwayHalfWidth, far = runwayZ + runwayHalfWidth;
+  // 一整条深灰沥青，机库地面和机坪仅与跑道共边。
+  slab(pavement, 0, runwayHalfLength * 2, near, far);
+  slab(apron, 0, apronHalfWidth * 2, far, apronEnd);
+  slab(apron, 0, 9.4, -4.5, near);
+
+  // 七段字形既用于六个机位，也用于两个方向的跑道编号。
+  const strokes = ['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'];
+  const digit = (number, x, z, angle = 0, scale = 1) => {
+    for (const key of strokes[number]) {
       const flat = 'adg'.includes(key);
       const dx = flat ? 0 : 'bc'.includes(key) ? .145 : -.145;
       const dz = flat ? key === 'g' ? 0 : key === 'a' ? -.26 : .26 : 'bf'.includes(key) ? -.13 : .13;
-      part(white, flat ? [.24,.008,.049] : [.05,.008,.21], [x + .82 + dx,.069,z - 1.75 + dz]);
+      const c = Math.cos(angle) * scale, sn = Math.sin(angle) * scale;
+      stripe(white, x + dx*c + dz*sn, z - dx*sn + dz*c, (flat ? .24 : .06)*scale, (flat ? .06 : .21)*scale, angle);
     }
-    const angle=Math.PI/4,c=Math.cos(angle),sn=Math.sin(angle);
-    const mark=(lx,lz,size)=>part(yellow,size,[x+lx*c-lz*sn,.068,z+lx*sn+lz*c],-angle);
-    for(const side of [-1,1])mark(-.265,side*.89,[2.01,.008,.055]);
-    mark(.74,0,[.055,.008,1.78]);mark(-.6,0,[1.9,.008,.055]);
+  };
+  const lanes = new Map([[cargoLaneX, cargoStopZ], [-cargoLaneX, cargoStopZ]]);
+  const home = { x: 0, y: 0, size: BUILDINGS.airfield.size, owner: 0 }, scale = home.size / 7.2;
+  for (let slot = 0; slot < AIRFIELD_SLOTS; slot++) {
+    const [turn, corner, stop] = airfieldTaxiRoute(home, slot);
+    const x = stop.x / scale, z = stop.y / scale, lane = turn.x / scale;
+    lanes.set(lane, corner.y / scale);
+    if (lane !== x) stripe(yellow, (lane+x)/2, z, Math.abs(lane-x), .06);
+    digit(slot + 1, x + .82, z - 1.75);
+    const angle = stop.angle, c = Math.cos(angle), sn = Math.sin(angle);
+    const mark = (lx, lz, w, d) => stripe(yellow, x+lx*c-lz*sn, z+lx*sn+lz*c, w, d, -angle);
+    for (const side of [-1,1]) mark(-.265, side*.89, 2.01, .055);
+    mark(.74, 0, .055, 1.78); mark(-.6, 0, 1.9, .055);
   }
-  for (const z of [1.04, 3.16]) part(white, [24.4, .008, .045], [0, .068, z]);
-  for (let x = -10.8; x <= 10.8; x += 1.35) part(white, [.65, .008, .07], [x, .069, 2.1]);
-  for (const x of [-11.6, 11.6]) for (const z of [1.35, 1.65, 2.55, 2.85]) part(white, [.8, .008, .16], [x, .069, z]);
-  part(yellow, [13.4, .008, .055], [0, .068, 4.25]);
-  for (let x = -12; x <= 12; x += 1.6) for (const z of [.86, 3.34]) part(light, [.07, .04, .07], [x, .07, z]);
-  model.add(mergeParts(runway)); model.userData.runwayVersion = 2; return model;
+  for (const [x, stop] of lanes) {
+    stripe(yellow, x, (runwayZ + stop)/2, .063, stop - runwayZ);
+    for (const dz of [.34,.47]) stripe(yellow, x, far+dz, .72, .045);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * cargoLaneX;
+    slab(apron, side * 9.85, 5.3, far, 11.3);
+    stripe(yellow, x, cargoStopZ, 3.9, .11);
+    for (const offset of [-1.95, 1.95]) stripe(yellow, x+offset, cargoStopZ-1.1, .065, 2.2);
+    for (const offset of [-.84,-.6,-.36,.36,.6,.84]) stripe(white, side*11.63, runwayZ+offset, 1.03, .14);
+    const angle = side * Math.PI/2;
+    digit(side < 0 ? 0 : 2, side*10.5, runwayZ+side*.27, angle, 1.3);
+    digit(side < 0 ? 9 : 7, side*10.5, runwayZ-side*.27, angle, 1.3);
+    for (const offset of [-.65,.65]) stripe(white, side*8.45, runwayZ+offset, 1.04, .19);
+    stripe(white, 0, runwayZ + side*(runwayHalfWidth-.13), 24.4, .055);
+    for (let x = -12; x <= 12; x += 1.6) part(light, [.07, .04, .07], [x, .07, runwayZ + side*1.15]);
+  }
+  for (let i = -7; i <= 7; i++) stripe(white, i*1.32, runwayZ, .72, .078);
+  mergeParts(runway);
+  for (const mesh of runway.children) mesh.castShadow = false;
+  model.add(runway); model.userData.runwayVersion = 3; return model;
 }
 
-export function groundAirfieldPavement(model, home, elevation, track = () => {}) {
+export function groundAirfieldPavement(model, home, elevation, track = () => {}, map) {
   const runway = model.getObjectByName('固定翼跑道');
   if (!runway || runway.userData.grounded) return 0;
   const scale = home.size / 7.2, base = elevation(home.x, home.y);
@@ -135,7 +168,10 @@ export function groundAirfieldPavement(model, home, elevation, track = () => {})
     const geometry = mesh.geometry.clone(), positions = geometry.attributes.position;
     for (let i = 0; i < positions.count; i++) {
       const x = home.x + positions.getX(i) * scale, z = home.y + positions.getZ(i) * scale;
-      positions.setY(i, positions.getY(i) + (elevation(x, z) - base) / scale);
+      const y = positions.getY(i), ground = elevation(x, z);
+      // 铺装底面仍沿原地形向下延伸，护岸不越出原有机坪。
+      const surface = y < AIRFIELD_LAYOUT.pavementTop / 2 ? ground : pavementGround(map, ground);
+      positions.setY(i, y + (surface - base) / scale);
     }
     positions.needsUpdate = true; geometry.computeVertexNormals(); geometry.computeBoundingBox(); geometry.computeBoundingSphere();
     mesh.geometry = geometry; track(geometry); vertices += positions.count;

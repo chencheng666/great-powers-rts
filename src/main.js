@@ -86,7 +86,7 @@ import './battle-report.css';
 import './mobile-battle.css';
 import './fan-feedback.css';
 import './v5.css';
-import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode } from './map-gestures.js';
+import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode, EdgeScroll, advanceMapPan } from './map-gestures.js';
 import { BackgroundPause } from './background-pause.js';
 import { DRONE_ROLES, supportsDroneAutonomy } from './drone-autonomy.js';
 import { COMBAT_STANCES, supportsCombatStance, combatStance } from './combat-stance.js';
@@ -159,7 +159,7 @@ const state = {
   drag: null,
   panning: null,
   cameraPanMode: false,
-  pointerPosition: null,
+  edgeScroll: new EdgeScroll(),
   touchStart: null,
   inspectorId: null,
   dismissedInspectorId: null,
@@ -221,7 +221,7 @@ const honorPanel=new HonorPanel($('#honor-dialog'),{refreshIcons,onRecover:async
 function openHonors() {
   if(state.loading||honorPanel.dialog.open||catalog.dialog.open)return;
   const game=$('#start-screen').style.display==='none'?state.game:null;
-  honorSession.open(game);state.keys.clear();state.drag=null;state.panning=null;state.pointerPosition=null;
+  honorSession.open(game);state.keys.clear();state.drag=null;state.panning=null;state.edgeScroll.reset();
   if(state.renderer)state.renderer.dragBox=null;
   updatePanControl();$('#audio-panel').hidden=true;$('#sound-btn').setAttribute('aria-expanded','false');
   if(game?.running)gameAudio.setPaused(true);
@@ -243,7 +243,7 @@ function openCatalog(entity = null) {
   const game = $('#start-screen').style.display === 'none' ? state.game : null;
   const selected = entity || game?.getEntity(game.selected[0]);
   catalogSession.open(game);
-  state.keys.clear(); state.drag = null; state.panning = null; state.pointerPosition = null;
+  state.keys.clear(); state.drag = null; state.panning = null; state.edgeScroll.reset();
   if (state.renderer) state.renderer.dragBox = null;
   updatePanControl();
   $('#audio-panel').hidden = true; $('#sound-btn').setAttribute('aria-expanded', 'false');
@@ -426,7 +426,7 @@ async function deployGame(save = null, onlinePayload = null) {
   state.modalMode = null;
   state.groups = {};
   for (const [key, ids] of Object.entries(save?.view?.groups || {})) if (/^[1-9]$/.test(key) && Array.isArray(ids)) state.groups[key] = ids.filter(id => state.game.getEntity(id)?.owner === 0);
-  state.cameraPanMode = false; state.panning = null; state.drag = null; state.pointerPosition = null;
+  state.cameraPanMode = false; state.panning = null; state.drag = null; state.edgeScroll.reset();
   state.lastSelectionClick = null;
   state.touchPoints.clear(); state.touchStart = state.touchLast = null; state.touchPan = state.touchPinching = false;
   state.inspectorId = state.dismissedInspectorId = null; $('#building-info').hidden = true; updatePanControl();
@@ -510,16 +510,12 @@ function frame(now, token) {
 
 function advanceFrame(now, token) {
   const currentGame = state.game;
-  const dt = state.lastFrame ? Math.max(0, Math.min(0.05, (now - state.lastFrame) / 1000)) : 0;
+  const elapsed = state.lastFrame ? Math.max(0, (now - state.lastFrame) / 1000) : 0;
+  const dt = Math.min(.05, elapsed);
   state.lastFrame = now;
-  if (state.keys.has('arrowleft') || state.keys.has('a-pan')) state.renderer.pan(-320 * dt, 0);
-  if (state.keys.has('arrowright') || state.keys.has('d-pan')) state.renderer.pan(320 * dt, 0);
-  if (state.keys.has('arrowup') || state.keys.has('w-pan')) state.renderer.pan(0, -320 * dt);
-  if (state.keys.has('arrowdown') || state.keys.has('s-pan')) state.renderer.pan(0, 320 * dt);
-  if (!state.renderer.field && state.pointerPosition && !state.panning && !state.touchPoints.size && !state.game.paused && $('#modal').classList.contains('hidden')) {
-    const { x, y } = state.pointerPosition, { width, height } = state.renderer.viewport;
-    const edge = 16, dx = x < edge ? -1 : x > width - edge ? 1 : 0, dy = y < edge ? -1 : y > height - edge ? 1 : 0;
-    if (dx || dy) state.renderer.pan(dx * 450 * dt, dy * 450 * dt);
+  if (state.edgeScroll.point || state.keys.size) {
+    advanceMapPan(state, elapsed, document.hidden || !document.hasFocus() || catalog.dialog.open ||
+      honorPanel.dialog.open || !$('#audio-panel').hidden || !$('#modal').classList.contains('hidden'));
   }
   gameAudio.listener = state.renderer;
   state.game.update(dt);
@@ -982,6 +978,7 @@ function updateBuildingInspector(now) {
 
 function showModal(title, body, actions, kicker = '指挥系统') {
   backgroundPause.cancel();
+  state.edgeScroll.reset(); state.keys.clear();
   state.modalMode = title;
   $('#modal').classList.remove('victory-result');
   $('#modal-content').innerHTML = `<div class="modal-kicker">${kicker}</div><h2>${title}</h2>${body}<div class="modal-actions">${actions}</div>`;
@@ -1069,7 +1066,7 @@ function returnToMenu() {
   playerTelemetry.tick(null);
   loyalty.tick(null, !document.hidden);
   state.renderer?.dispose(); state.renderer = null; gameAudio.stopBattle();
-  state.drag = state.panning = state.pointerPosition = null;
+  state.drag = state.panning = null; state.edgeScroll.reset();
   state.touchPoints.clear(); state.inspectorId = state.dismissedInspectorId = null;
   $('#building-info').hidden = true; $('#attack-alert').hidden = true;$('#nuclear-alert').hidden=true; $('#audio-panel').hidden = true;
   $('#toast-container').replaceChildren(); $('#modal').classList.add('hidden'); state.modalMode = null;
@@ -1356,6 +1353,7 @@ function setupControls() {
   canvas.addEventListener('pointerdown', event => {
     const g = state.game, r = state.renderer; if (!g || !g.running) return;
     if (event.button !== 0 || g.placingBuilding || g.pendingAbility || g.orderMode || event.altKey || state.cameraPanMode) state.lastSelectionClick = null;
+    state.edgeScroll.reset();
     const p = canvasPoint(event); canvas.setPointerCapture(event.pointerId);
     if (event.pointerType === 'touch') {
       if (!state.touchPoints.size) { state.touchPan = state.touchPinching = false; state.pinchDistance = 0; }
@@ -1376,8 +1374,8 @@ function setupControls() {
   canvas.addEventListener('pointermove', event => {
     const g = state.game, r = state.renderer; if (!g || !r) return;
     const p = canvasPoint(event); r.pointer = r.screenToWorld(p.x, p.y);
-    state.pointerPosition = event.pointerType === 'touch' ? null : p;
-    const hoveredId = r.pickEntity(p.x, p.y)?.id ?? null;
+    state.edgeScroll.move(event, p);
+    const hoveredId = state.edgeScroll.moving ? null : r.pickEntity(p.x, p.y)?.id ?? null;
     if (hoveredId !== r.hoveredId) {
       r.hoverChangedAt = performance.now();
       if (g.selected.length !== 1 || g.getEntity(g.selected[0])?.kind !== 'building') state.dismissedInspectorId = null;
@@ -1467,12 +1465,12 @@ function setupControls() {
     state.lastSelectionClick = null;
     event.preventDefault();
   });
-  const cancelGesture = () => { state.drag = state.panning = state.pointerPosition = state.touchStart = state.touchLast = null; state.touchPoints.clear(); state.touchPan = state.touchPinching = false; state.pinchDistance = 0; if(state.renderer)state.renderer.dragBox = null; updatePanControl(); };
+  const cancelGesture = () => { state.edgeScroll.reset(); state.drag = state.panning = state.touchStart = state.touchLast = null; state.touchPoints.clear(); state.touchPan = state.touchPinching = false; state.pinchDistance = 0; if(state.renderer)state.renderer.dragBox = null; updatePanControl(); };
   canvas.addEventListener('pointercancel', cancelGesture);
   canvas.addEventListener('lostpointercapture', event => { if(state.touchPoints.has(event.pointerId)||state.panning)cancelGesture(); });
   window.addEventListener('blur', cancelGesture);
   document.addEventListener('visibilitychange', () => { if(document.hidden)cancelGesture(); });
-  canvas.addEventListener('pointerleave', event => { state.pointerPosition = null; if(event.relatedTarget?.closest?.('#building-info'))return; if (state.renderer) state.renderer.hoveredId = null; });
+  canvas.addEventListener('pointerleave', event => { state.edgeScroll.reset(); if(event.relatedTarget?.closest?.('#building-info'))return; if (state.renderer) state.renderer.hoveredId = null; });
   $('#building-info').addEventListener('pointerleave',event=>{if(event.relatedTarget!==canvas&&state.renderer)state.renderer.hoveredId=null;});
   canvas.addEventListener('wheel', event => { if (!state.renderer) return; event.preventDefault(); const p = canvasPoint(event); state.renderer.zoomAt(event.deltaY < 0 ? 1.09 : 1 / 1.09, p.x, p.y); }, { passive: false });
   $('#minimap').addEventListener('pointerdown', event => { if (!state.renderer || !state.game?.hasRadarIntel(0) || state.game.isControlLocked(0)) return; const rect = event.currentTarget.getBoundingClientRect(); state.renderer.centerOn((event.clientX - rect.left) / rect.width * state.game.world.width, (event.clientY - rect.top) / rect.height * state.game.world.height); });

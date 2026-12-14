@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171d1b" />
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/official/official-emblem-180.png" />
-    <title>大国崛起 5.0.1 | 潮汐接力</title>
+    <title>大国崛起 5.0.2 | 烽火潮声</title>
   </head>
   <body>
     <div id="app">
@@ -113,13 +113,13 @@
       <div id="start-screen" class="start-screen">
         <div class="start-backdrop"><video id="menu-background-video" muted loop playsinline preload="none" aria-hidden="true"></video></div>
         <div class="start-shade"></div>
-        <header class="menu-topline"><span>大国崛起 5.0.1 · 潮汐接力</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
+        <header class="menu-topline"><span>大国崛起 5.0.2 · 烽火潮声</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
         <div class="start-content">
           <section class="menu-intro" aria-label="游戏介绍">
             <div class="start-kicker"><span class="live-dot"></span> 现代即时战略</div>
             <h1>大国<em>崛起</em></h1>
             <p class="start-lede">从雪岭到海湾，建起基地，接通补给线。</p>
-            <div class="quick-entry"><div class="quick-presets" role="group" aria-label="推荐玩法"><button type="button" data-quick-preset="land" aria-pressed="false">新手入门</button><button type="button" data-quick-preset="snow" aria-pressed="true">雪岭入海</button><button type="button" data-quick-preset="cai" aria-pressed="false">CAI 专属</button></div><p id="quick-entry-description">雪岭入海 · 你与5个电脑阵营 · 雪山、河谷、湿地与海湾会战</p><div class="quick-entry-actions"><button id="quick-start-btn" type="button" class="primary-btn"><i data-lucide="play"></i> 开始游戏</button><button id="quick-continue-btn" type="button" class="secondary-btn" hidden><i data-lucide="folder-open"></i> 继续战局</button></div><output id="quick-entry-status" role="status" hidden></output><div class="quick-entry-links"><button id="mode-guide-jump" type="button" class="secondary-btn">更多战场与规则</button><button type="button" id="quick-campaign-btn">连续战役</button><button id="quick-voyage-btn" type="button" class="secondary-btn" title="跟随首艘货船破浪进港，听推进与拍浪声">随船试航</button><button id="quick-challenge-btn" type="button" class="secondary-btn">作战任务</button><button id="quick-online-btn" type="button" class="secondary-btn">联网对战</button></div><small class="entry-privacy">单机可直接试玩；联网时会记录匿名游玩时长和版本，用于改进体验。</small></div>
+            <div class="quick-entry"><div class="quick-presets" role="group" aria-label="推荐玩法"><button type="button" data-quick-preset="land" aria-pressed="false">新手入门</button><button type="button" data-quick-preset="snow" aria-pressed="true">雪岭入海</button><button type="button" data-quick-preset="cai" aria-pressed="false">CAI 专属</button></div><p id="quick-entry-description">雪岭入海 · 你与5个电脑阵营 · 雪山、河谷、湿地与海湾会战</p><div class="quick-entry-actions"><button id="quick-start-btn" type="button" class="primary-btn"><i data-lucide="play"></i> 开始游戏</button><button id="quick-continue-btn" type="button" class="secondary-btn" hidden><i data-lucide="folder-open"></i> 继续战局</button></div><output id="quick-entry-status" role="status" hidden></output><div class="quick-entry-links"><button id="mode-guide-jump" type="button" class="secondary-btn">更多战场与规则</button><button type="button" id="quick-campaign-btn">连续战役</button><button id="quick-voyage-btn" type="button" class="secondary-btn" title="跟随首艘货船破浪进港，听推进与拍浪声">随船试航</button><button id="quick-challenge-btn" type="button" class="secondary-btn">作战任务</button><button id="quick-online-btn" type="button" class="secondary-btn" title="联网创建房间，把六位房间码发给好友">好友对战</button></div><small class="entry-privacy">单机可直接试玩；联网时会记录匿名游玩时长和版本，用于改进体验。</small></div>
             <blockquote class="peace-motto">故国虽大，好战必亡；<br>天下虽安，忘战必危。<cite>——《司马法·仁本》</cite></blockquote>
           </section>
           <div class="menu-rail">
@@ -171,6 +171,7 @@
         <header><div><div class="online-kicker">联合作战网络</div><h2 id="online-title">双人对战</h2></div><button class="icon-btn" data-online="close" title="关闭大厅" aria-label="关闭大厅"><i data-lucide="x"></i></button></header>
         <p id="online-welcome"></p><p id="online-status" role="status"></p><p id="online-error" role="alert" class="online-error"></p>
         <div id="online-setup">
+          <p class="report-note">与好友对战时，一人创建房间，另一人输入六位房间码加入。</p>
           <button class="primary-btn" data-online="create" disabled><i data-lucide="plus"></i> 创建房间</button>
           <form class="join-room" novalidate><label class="online-field">房间码<input id="join-code" inputmode="numeric" maxlength="32" autocomplete="off" enterkeyhint="go" placeholder="六位房间码" aria-describedby="online-error"></label><button type="submit" class="secondary-btn" data-online="join" disabled><i data-lucide="log-in"></i> 加入房间</button></form>
           <button class="secondary-btn" data-online="connect"><i data-lucide="refresh-cw"></i> 重新连接</button>

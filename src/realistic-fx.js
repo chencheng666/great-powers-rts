@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SurgeField } from './surge-field.js';
 import { UNITS } from './data.js';
 import { modelShotOrigin } from './open-assets.js';
 import { impactProfile, tracerEndpoints } from './visual-detail.js';
@@ -10,6 +11,7 @@ const point = (x, y, h) => new THREE.Vector3(x, h, y);
 export const realisticEffects = {
   createCombatAtmosphere() {
     // 固定数量的灯光避免每次交火都改变着色器配置；地面痕迹使用有上限的实例池。
+    this.surgeField = this.track(new SurgeField(this.scene, this.mobileBudget ? 24 : 48));
     this.flashLights = Array.from({ length: 4 }, () => {
       const light = new THREE.PointLight('#ffb66b', 0, 260, 2); this.scene.add(light);
       return { light, until: 0, start: 0, power: 0 };
@@ -25,6 +27,19 @@ export const realisticEffects = {
     }
     ctx.putImageData(pixels, 0, 0);
     const texture = this.track(new THREE.CanvasTexture(canvas));
+    // 共用带有碎边的双道波纹图，海面不再显示硬边圆片。
+    const spray = new Uint8Array(192 * 192 * 4);
+    for (let y = 0; y < 192; y++) for (let x = 0; x < 192; x++) {
+      const i = (y * 192 + x) * 4, a = Math.atan2(y - 96, x - 96);
+      const r = Math.hypot(x - 96, y - 96) / 96 + Math.sin(a * 11) * .012 + Math.cos(a * 23) * .008;
+      const grain = noise(x,y), ridge = Math.exp(-(((r - .88) / .038) ** 2));
+      const wake = Math.exp(-(((r - .71) / .095) ** 2));
+      spray[i] = spray[i+1] = spray[i+2] = 255;
+      spray[i+3] = Math.min(255, (ridge + .56 * wake) * (66 + 195 * grain));
+    }
+    this.waveTexture = this.track(new THREE.DataTexture(spray,192,192));
+    this.waveTexture.magFilter = this.waveTexture.minFilter = THREE.LinearFilter;
+    this.waveTexture.needsUpdate = true;
     const geometry = this.track(new THREE.PlaneGeometry(1, 1, 8, 8)); geometry.rotateX(-Math.PI / 2);
     // 网格焦痕沿真实地形高度投影，起伏地面也不会将平面贴花吞入地下。
     const material = this.track(conformGroundMark(new THREE.MeshBasicMaterial({ map: texture, color: '#171a17', opacity: .85, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), this.game));
@@ -70,8 +85,9 @@ export const realisticEffects = {
     group.add(line, flash, flare); group.userData.weapon = { from, to, color, origin };
     const { muzzle } = tracerEndpoints(effect), x = effect.x + (effect.toX - effect.x) * muzzle, y = effect.y + (effect.toY - effect.y) * muzzle;
     if (effect.style !== 'repair') this.combatFlash(x, y, from, color, beam ? 1600 : effect.sourceType === 'tank' ? 6500 : 1200, .09);
+    const heavy = ['tank', 'elite', 'rocket', 'destroyer', 'frigate', 'turret'].includes(effect.sourceType);
+    if (!beam && heavy) this.surgeField?.emit(x, y, from, 22, (this.game.fxTime ?? this.game.time) - effect.age, 'flash', Math.atan2(effect.toY-y, effect.toX-x));
     if (!beam && this.trails.length < 120) {
-      const heavy=['tank','elite','rocket','destroyer'].includes(effect.sourceType);
       this.smokeField.emit({x,y:from,z:y,size:heavy?9:2.5,life:heavy?1.5:.65,density:heavy?.65:.3,rise:3,spread:5,color:[.43,.38,.29],start:this.game.time});
       if(heavy&&!UNITS[effect.sourceType]?.tags.includes('air'))this.smokeField.emit({x,y:this.elevation(x,y)+2,z:y,size:16,life:1.8,density:.38,rise:2,color:[.43,.35,.24],start:this.game.time});
     }
@@ -102,32 +118,35 @@ export const realisticEffects = {
 
   createImpactEffect(effect, group) {
     const profile = impactProfile(effect); group.userData.impact = profile;
+    // 桥下命中船只可能只有目标类型，此处不能使用桥面标高。
+    const height = effect.height ?? (profile.water ? 4 : effect.surface === 'ground' ?
+      this.elevation(effect.x, effect.y) + 8 : this.effectHeight(effect.targetType, effect.x, effect.y));
+    group.userData.impactHeight = height;
+    if (!profile.energy && (profile.explosion || profile.water)) {
+      this.surgeField.emit(effect.x, effect.y, profile.water ? 4 : height, profile.radius, (this.game.fxTime ?? this.game.time) - effect.age, profile.water ? 'water' : 'burst');
+    }
     group.add(this.effectSprite(profile.fire), this.effectSprite(profile.energy ? '#d7faff' : '#fff3c8'));
+    // 使用体积烟时跳过不可见的旧贴片，降低连续爆炸时的材质分配量。
+    if (!profile.water && !profile.energy && this.smokeField) {
+      this.smokeField.burst(effect.x, effect.y, height, profile.radius, this.game.time, profile.explosion ? 7 : 2);
+      profile.smoke = 0;
+    }
     for (let i = 0; i < profile.smoke; i++) {
       const puff = this.effectSprite(profile.water ? '#d9e9e8' : i % 2 ? '#847d70' : '#3a3f3f', true);
       puff.material.rotation = noise(i, effect.x) * Math.PI * 2; group.add(puff);
     }
-    if(!profile.water&&!profile.energy&&this.smokeField){
-      for(let i=0;i<profile.smoke;i++)group.children[i+2].visible=false;
-      this.smokeField.burst(effect.x,effect.y,this.effectHeight(effect.targetType,effect.x,effect.y),profile.radius,this.game.time,profile.explosion?7:2);
-    }
     const positions = new Float32Array(profile.particles * 3);
     const sparks = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(positions, 3)), new THREE.PointsMaterial({ map:this.sparkTexture || null, alphaTest:.02, color: profile.water ? '#e1eeeb' : profile.energy ? '#a5eeff' : '#f0c792', size: profile.explosion ? 2 : 1.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     sparks.frustumCulled = false; group.add(sparks);
-    const geometry = new THREE.RingGeometry(.86, 1, 48); geometry.rotateX(-Math.PI / 2);
-    const wave = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: profile.water ? '#d8eceb' : '#918c7b', opacity: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const geometry = new THREE.PlaneGeometry(2, 2); geometry.rotateX(-Math.PI / 2);
+    const wave = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: this.waveTexture, color: profile.water ? '#e4fbff' : '#d9bf97', opacity: 0, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     group.add(wave); group.userData.wave = wave;
-    group.userData.bursts = [];
-    if (profile.explosion && !profile.energy) for (let i = 0; i < 3; i++) {
-      const burst = this.effectSprite(i === 1 ? '#ffe7b0' : '#eb7d32');
-      group.add(burst); group.userData.bursts.push(burst);
-    }
-    if (profile.fragments) {
+    if (profile.fragments && (!profile.water || effect.destroyed)) {
       const fragments = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: profile.structure ? '#77766d' : '#414b4b', roughness: .9, transparent: true, opacity: 1 }), profile.fragments);
       fragments.frustumCulled = false; group.add(fragments); group.userData.fragments = fragments;
       group.userData.fragmentDummy = new THREE.Object3D();
     }
-    this.combatFlash(effect.x, effect.y, this.effectHeight(effect.targetType, effect.x, effect.y), profile.fire, profile.explosion ? 16000 : 1400, profile.explosion ? .22 : .08);
+    this.combatFlash(effect.x, effect.y, height, profile.fire, profile.explosion ? 16000 : 1400, profile.explosion ? .22 : .08);
     if (profile.explosion && !profile.water && !profile.air) {
       this.scorchMarks[this.scorchCursor] = { x: effect.x, y: effect.y, size: Math.min(190, profile.radius * 1.65), angle: noise(effect.x, effect.y) * Math.PI * 2, start: this.game.time };
       this.scorchCursor = (this.scorchCursor + 1) % 80;
@@ -156,19 +175,12 @@ export const realisticEffects = {
       positions.setXYZ(i, Math.cos(a) * velocity * t, velocity * t * (p.water ? 1.6 : .5 + noise(i, effect.y)) - r * t * t * 2.1, Math.sin(a) * velocity * t);
     }
     positions.needsUpdate = true; sparks.material.opacity = (1 - t) ** 2;
-    const wave = group.userData.wave; wave.position.y = -group.position.y + this.elevation(effect.x, effect.y) + 1.2;
-    wave.scale.setScalar(r * (.35 + t * 2.4)); wave.material.opacity = (1 - t) ** (p.water ? 1.6 : 3) * (p.explosion ? .5 : p.kind === 'infantry' ? .12 : .28);
+    const wave = group.userData.wave; wave.position.y = -group.position.y + (p.water ? 3.2 : this.elevation(effect.x, effect.y) + 1.2);
+    wave.scale.setScalar(r * (.35 + t * 2.4)); wave.material.opacity = (1 - t) ** (p.water ? 1.6 : 3) * (p.explosion ? (p.water ? .88 : .44) : p.kind === 'infantry' ? .12 : .28);
     if (p.air) wave.visible = false;
-    for (const [i, burst] of (group.userData.bursts || []).entries()) {
-      const phase = Math.max(0, t - i * .085), heat = Math.max(0, 1 - phase * 4.4);
-      const angle = i * 2.399 + noise(effect.x, effect.y) * 6;
-      burst.position.set(Math.cos(angle) * r * .28, r * (.07 + phase * .8), Math.sin(angle) * r * .28);
-      burst.scale.set(r * (.3 + phase * 1.8), r * (.4 + phase * 2.4), 1);
-      burst.material.opacity = t < i * .085 ? 0 : heat * .7;
-    }
     if (group.userData.fragments) {
       const fragments = group.userData.fragments, dummy = group.userData.fragmentDummy;
-      const ground = -group.position.y + this.elevation(effect.x, effect.y) + 1;
+      const ground = -group.position.y + (p.water ? 2 : this.elevation(effect.x, effect.y) + 1);
       for (let i = 0; i < p.fragments; i++) {
         const angle = i * 2.399, speed = r * (.65 + noise(i, effect.y));
         dummy.position.set(Math.cos(angle) * speed * t, Math.max(ground, speed * t * (1.1 + noise(i, effect.x)) - r * 2.1 * t * t), Math.sin(angle) * speed * t);
