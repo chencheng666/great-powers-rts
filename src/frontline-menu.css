@@ -1,0 +1,302 @@
+/* 开局页上半部留给战场，首选模式和主操作集中在左侧。 */
+#start-screen {
+  --inset: clamp(26px, 6vw, 132px);
+  --line: 1px solid #b4dfd13b;
+  --gold: #f0cd89;
+  display: block;
+  isolation: isolate;
+  background: #06171f;
+  color: #f4f7f2;
+  scrollbar-color: #3d6465 #091e23;
+}
+#start-screen [hidden] { display:none!important }
+#start-screen .start-backdrop, #start-screen .start-shade {
+  position: fixed;
+  pointer-events: none;
+  z-index: -1;
+}
+#start-screen .start-backdrop { background-position: 65% 50% }
+#start-screen .start-shade {
+  background:
+    linear-gradient(90deg,#03131aeb,#04181ec9 22%,#0418215c 56%,transparent 86%),
+    linear-gradient(#03141c99,transparent 27%,transparent 53%,#041820ca 81%,#031118fa);
+}
+#start-screen :is(button, summary, a, select):focus-visible { outline: 2px solid #ffe0a4; outline-offset: 2px }
+.launch-view {
+  min-height: 100%;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  padding: env(safe-area-inset-top) max(var(--inset),env(safe-area-inset-right)) env(safe-area-inset-bottom) max(var(--inset),env(safe-area-inset-left));
+}
+.launch-view button, .launch-tools :is(a, button), #more-modes>button:not(#relay-entry) {
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14px;
+  min-height: 44px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  transition: color .15s, background-color .15s;
+}
+.launch-view button:hover, .launch-tools :is(a, button):hover { color: var(--gold) }
+.launch-view svg, .launch-tools svg { width: 18px; height: 18px; flex: none; stroke-width: 1.7 }
+.launch-version, .launch-header, .launch-footer, .launch-tools, .launch-actions { display:flex; align-items:center }
+.launch-header { min-height: clamp(68px, 10vh, 94px); gap: 24px; border-bottom: var(--line) }
+.launch-version { margin-right:auto; gap: 12px }
+.launch-version strong { letter-spacing: .14em; font-size: 16px }
+.launch-version span { font: 13px monospace; color: #c6d9d6 }
+.launch-header #player-name-btn { max-width: 25%; gap: 7px }
+#player-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#player-name-btn svg:last-child { width: 12px; height: 12px }
+.launch-hero { align-self: center; width: min(100%, 460px); padding: clamp(28px,5vh,76px) 0 }
+.launch-kicker {
+  display:flex;
+  align-items:center;
+  gap: 14px;
+  color: #bce5df;
+  letter-spacing: .35em;
+  font-size: 14px;
+  margin: 0;
+}
+.launch-kicker::before {
+  content:"";
+  width: 28px;
+  height: 13px;
+  transform: skew(-28deg);
+  margin-left: 4px;
+  background: repeating-linear-gradient(90deg,#90d6cb 0 6px,transparent 6px 11px);
+}
+.launch-hero h1 {
+  margin: 15px 0 clamp(30px,5.8vh,70px);
+  font-size: clamp(72px,min(7.4vw,12vh),106px);
+  line-height: 1.12;
+  font-weight: 900;
+  letter-spacing: .06em;
+  text-shadow: 0 4px 30px #032029aa;
+}
+.launch-hero h1 em { font-style: normal; color: var(--gold) }
+#start-screen .quick-presets { display:flex; flex-wrap:nowrap; border-bottom:var(--line); gap:0 }
+#start-screen .quick-presets button {
+  flex:1;
+  border:0;
+  border-bottom: 3px solid transparent;
+  min-height: 50px;
+  margin-bottom:-1px;
+  background:transparent;
+  border-radius:0;
+  color:#dcebe9;
+  font-size:15px;
+  padding:0;
+}
+#start-screen .quick-presets button:hover { background:#a5ebe00d }
+#start-screen .quick-presets button[aria-pressed=true] {
+  border-bottom-color:var(--gold);
+  color: #f7da9d;
+  font-weight:700;
+  background:linear-gradient(transparent,#efce8917);
+}
+#start-screen #quick-entry-description {
+  margin: 18px 0 24px;
+  line-height:1.6;
+  font-size:15px;
+  color:#d6e3e1;
+  text-shadow: 0 1px 5px #03121b;
+}
+.launch-actions { gap: 12px }
+.launch-actions button { min-height: 58px; font-size:17px; font-weight:600; border-radius: 4px }
+#quick-start-btn { flex: 1.65; color: #142429; background: linear-gradient(105deg,#f8db9b,#dfb56c); letter-spacing:.1em }
+#quick-start-btn svg { fill: currentColor }
+#quick-start-btn:hover { color: #142429; background: #ffe1a3 }
+#quick-continue-btn { flex: 1; border:1px solid #a8cecb8a; background:#122a32d9 }
+.launch-actions button:disabled { opacity:.75; cursor:progress }
+#start-screen #quick-entry-status {
+  position:fixed;
+  z-index:3;
+  left:50%;
+  top:32px;
+  transform:translateX(-50%);
+  min-width:min(360px,92vw);
+  border:var(--line);
+  padding:12px 18px;
+  text-align:center;
+  background:#0e272efd;
+  color:#ffdf9c;
+}
+.launch-modes {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
+  border-block:var(--line);
+  background:#0b242aab;
+}
+.launch-modes button {
+  position:relative;
+  min-height:clamp(76px,11vh,114px);
+  padding-inline:8px;
+  text-align:left;
+  gap:clamp(12px,1.5vw,26px);
+  font-weight:600;
+  font-size:17px;
+}
+.launch-modes button+button::before {
+  content:""; position:absolute; left:0; top:26%; height:48%; border-left:var(--line);
+}
+.launch-modes button:hover { background:#6ca9a617 }
+.launch-modes button svg { color: #a1ceca; width:26px; height:26px; stroke-width:1.55 }
+.launch-modes button:hover svg { color:inherit }
+.launch-modes small { display:block; margin-top:5px; color:#aac4c4; font-size:12px; font-weight:400 }
+.launch-footer { gap: 24px; min-height:clamp(58px,8vh,78px) }
+.launch-footer .entry-privacy { margin:0 auto 0 0; color:#9fb6ba }
+.launch-footer button, .launch-footer #menu-video-toggle { font-size:12px; color:#c0d4d3 }
+.launch-footer button[aria-pressed=true]::before { content:""; width:5px; height:5px; background:#8ad9bf; border-radius:50% }
+#start-screen .desktop-notice { position:absolute; left:var(--inset); top:72px; line-height:1.5; color:var(--gold); max-width:85% }
+
+/* 内页与开局页互斥，保留原生 details，成长奖励仍可直接跳到部署。 */
+#start-screen .launch-panel:not([open]), #start-screen:has(.launch-panel[open]) .launch-view { display:none }
+#start-screen .launch-panel[open] {
+  display:block;
+  width:min(calc(100% - var(--inset) * 2),540px);
+  margin:clamp(22px,6vh,80px) auto;
+  padding:clamp(20px,3vw,36px);
+  background:linear-gradient(150deg,#102c32f7,#081b22fa);
+  border:var(--line);
+  border-radius:8px;
+  box-shadow: 0 16px 60px #02101766;
+}
+#start-screen .launch-panel>summary {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:fit-content;
+  min-height:40px;
+  cursor:pointer;
+  font-weight:500;
+  font-size:14px;
+  color:#c0dcd6;
+}
+#start-screen .launch-panel>summary::-webkit-details-marker { display:none }
+.launch-panel>summary:hover { color: var(--gold) }
+.launch-panel>summary svg { width:17px; height:17px }
+.launch-panel h2 { font-size:26px; margin:16px 0; color:var(--gold) }
+.launch-tools { margin-top:24px; padding-top:10px; gap:24px; border-top:var(--line); color:#bbd3d3 }
+.launch-tools a { text-decoration:none }
+#more-modes>button:not(#relay-entry) { width:100%; gap:14px; min-height:68px; justify-content:flex-start; border-bottom:var(--line); font-size:16px }
+#more-modes>button:hover { color:var(--gold) }
+#more-modes small { margin-left:auto; font-size:12px; color:#b1c7c6 }
+#more-modes #relay-entry { margin-bottom:8px }
+#start-screen #custom-deployment[open] {
+  width:min(calc(100% - var(--inset) * 2),1280px);
+  overflow:visible;
+  padding:18px clamp(20px,2.4vw,38px) 24px;
+  margin-block:clamp(12px,3vh,44px);
+}
+#custom-deployment .picker-heading { margin:-40px 90px 12px; justify-content:center; min-height:40px }
+#custom-deployment .picker-heading strong { font-size:22px; color:var(--gold) }
+#custom-deployment .faction-list { margin:12px 0 10px }
+#custom-deployment .faction-field-guide, #custom-deployment .mode-guide {
+  border:0;
+  color:#c4dad8;
+  background:transparent;
+  padding:0;
+  margin:0;
+  font-size:12px;
+}
+#custom-deployment summary { cursor:pointer }
+#custom-deployment .faction-field-guide summary, #custom-deployment .mode-guide summary {
+  color:#b6d7d3; line-height:32px; min-height:32px;
+}
+#custom-deployment .deployment-controls { align-items:end; gap:12px; grid-template-columns: 1.15fr 1.6fr .85fr .8fr }
+#custom-deployment .deployment-controls>* { min-width:0 }
+#custom-deployment :is(.map-discovery-entry,#online-map-note,#skirmish-rules,.mode-guide,.battle-entry) { grid-column:1/-1 }
+#custom-deployment .map-discovery-entry { padding:10px 14px; margin-top:6px; background:#18383b; border-color:#416363 }
+#custom-deployment .map-discovery-entry p { margin:0; line-height:1.75; color:#c2d9d9 }
+#custom-deployment .map-discovery-entry button { border-radius:4px; color:#d4efea; background:#26464b }
+#custom-deployment #online-map-note { margin:0; color:#afc9c9 }
+#custom-deployment #skirmish-rules { display:flex; flex-wrap:wrap; gap:8px 24px; margin:0; align-items:center; border-color:#476566; border-radius:5px }
+#custom-deployment #skirmish-rules legend { font-size:13px; color:#c2d9d9 }
+#custom-deployment #skirmish-rules select { width:auto; min-width:0; max-width:100%; height:38px }
+#custom-deployment #skirmish-rules label { min-width:0; line-height:1.6 }
+#custom-deployment .victory-options { display:flex }
+#custom-deployment .victory-option { flex:1; padding:4px }
+#custom-deployment .battle-entry { margin-top:4px }
+#custom-deployment .battle-entry .primary-btn { background:var(--gold); color:#142429; font-weight:600 }
+#custom-deployment .battle-entry .primary-btn:hover { background:#ffe1a3 }
+#start-screen:has(#custom-deployment[open]) #quick-entry-status { display:none }
+@media(min-width:1121px) {
+  #custom-deployment #online-map-note { grid-column:1/3; align-self:center }
+  #custom-deployment .battle-entry { grid-column:3/5 }
+  #custom-deployment .mode-guide { margin: -6px 0 }
+}
+@media(max-width:1120px) {
+  #custom-deployment .deployment-controls { grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) }
+  #custom-deployment .faction-list { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
+@media(max-width:780px) {
+  #start-screen { --inset: clamp(18px,5vw,30px) }
+  .launch-hero { width:min(100%,432px) }
+  #start-screen .start-shade {
+    background:linear-gradient(175deg,#03161dcf,#04182099 20%,#041a21b3 46%,#04171aea 80%,#05151e);
+  }
+  .launch-header { gap:12px; min-height:66px }
+  .launch-version { gap:7px }
+  .launch-version img { width:30px; height:30px }
+  .launch-version strong { font-size:14px; letter-spacing:.04em }
+  .launch-version span { font-size:11px }
+  .launch-header button { gap:5px; font-size:13px }
+  .launch-header #player-name-btn { max-width:24% }
+  .launch-header #player-name-btn svg:last-child {display:none}
+  .launch-hero h1 { font-size:clamp(48px,15vw,78px); margin:12px 0 28px }
+  .launch-kicker { font-size:12px }
+  #start-screen .quick-presets button { font-size:14px; min-height:48px; gap:6px }
+  #start-screen #quick-entry-description { font-size:14px; margin:14px 0 20px; min-height:3.2em }
+  .launch-actions button { min-height:52px; font-size:16px; gap:7px; letter-spacing:0 }
+  .launch-modes { grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row }
+  .launch-modes button { min-height:72px; font-size:15px; gap:12px }
+  .launch-modes button:nth-child(odd)::before { display:none }
+  .launch-modes button:nth-child(n+3) { border-top:var(--line) }
+  .launch-modes button svg { width:21px; height:21px }
+  .launch-modes small { font-size:11px }
+  .launch-footer { flex-wrap:wrap; gap:0 20px; padding:10px 0; justify-content:center }
+  .launch-footer .entry-privacy { order:1; text-align:center; flex-basis:100%; margin:0 }
+  .launch-footer button { min-height:40px }
+  #custom-deployment .faction-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #custom-deployment .picker-heading { margin:10px 0; justify-content:start }
+  #start-screen #custom-deployment[open] { width:calc(100% - 24px); padding:16px; margin:12px auto }
+  #custom-deployment .faction-field-guide summary, #custom-deployment .mode-guide summary { min-height:44px; line-height:44px }
+  #custom-deployment .deployment-controls { grid-template-columns:100%; gap:14px }
+  #custom-deployment .victory-options { height:60px }
+  #custom-deployment .victory-picker { grid-template-rows:16px auto }
+  #custom-deployment #skirmish-rules label:first-of-type { flex-wrap:wrap }
+  #start-screen .launch-panel[open] { width:calc(100% - 24px); padding:16px; margin:12px auto }
+  #start-screen .menu-save-actions { grid-template-columns:1fr }
+  #start-screen .menu-save-actions button { min-height:44px }
+}
+@media(max-width:360px) {
+  #start-screen { --inset: 14px }
+  .launch-header #player-name-btn svg { display:none }
+  .launch-header button { font-size:12px }
+  .launch-modes button svg { width:18px; height:18px }
+  .launch-version img { width:24px; height:24px }
+}
+@media(max-height:640px) {
+  .launch-header { min-height:48px }
+  .launch-hero { padding-block:14px }
+  .launch-hero h1 { margin:6px 0 12px; font-size:48px }
+  .launch-actions button { min-height:46px }
+  #start-screen #quick-entry-description { margin:10px 0 12px }
+  .launch-modes button { min-height:58px }
+  .launch-footer { min-height:44px; padding-block:4px }
+}
+@media(max-height:460px) and (orientation:landscape) {
+  .launch-kicker, .launch-modes small { display:none }
+  .launch-modes { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .launch-modes button { border:0!important; min-height:44px; gap:6px; font-size:13px }
+  .launch-hero { padding-block:8px }
+  .launch-hero h1 { font-size:37px; margin:0 0 2px }
+  #start-screen #quick-entry-description { min-height:0; margin:6px 0 10px; font-size:13px }
+}

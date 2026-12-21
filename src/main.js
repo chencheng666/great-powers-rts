@@ -89,6 +89,7 @@ import './mobile-battle.css';
 import './fan-feedback.css';
 import './frontline.css';
 import './v5.css';
+import './frontline-menu.css';
 import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode, EdgeScroll, advanceMapPan } from './map-gestures.js';
 import { BackgroundPause } from './background-pause.js';
 import { DRONE_ROLES, supportsDroneAutonomy } from './drone-autonomy.js';
@@ -1637,7 +1638,7 @@ function setupControls() {
   document.addEventListener('pointerdown', event => { if (!event.target.closest('#audio-panel, #sound-btn')) { $('#audio-panel').hidden = true; $('#sound-btn').setAttribute('aria-expanded', 'false'); } });
   $('#start-btn').addEventListener('click', () => startGame());
   $('#sandbox-btn').addEventListener('click', () => openSandbox());
-  $('#campaign-btn').addEventListener('click',showCampaignMenu);
+  $('#quick-campaign-btn').addEventListener('click',showCampaignMenu);
   $('#challenge-btn').addEventListener('click', () => showChallenges());
   $('#challenge-profile-file').addEventListener('change',event=>{const file=event.target.files[0];event.target.value='';previewChallengeImport(file);});
   document.querySelectorAll('[data-victory]').forEach(button => button.addEventListener('click', () => {
