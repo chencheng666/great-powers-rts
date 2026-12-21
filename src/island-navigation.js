@@ -1,4 +1,5 @@
 import PF from 'pathfinding';
+import { NavigationGrid } from './navigation-grid.js';
 import { unitRadius, unitLayer } from './unit-spacing.js';
 
 export function navalPath(game, unit, goal, stopDistance=0) {
@@ -6,28 +7,30 @@ export function navalPath(game, unit, goal, stopDistance=0) {
   const cols = game.world.width / cell, rows = game.world.height / cell;
   game.islandNavGrids ||= new Map();
   if (!game.islandNavGrids.has(radius)) {
-    const grid = new PF.Grid(cols, rows);
+    const grid = new NavigationGrid(cols, rows);
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
       if (game.isNavalBlocked((x + .5) * cell, (y + .5) * cell, radius + 8)) grid.setWalkableAt(x, y, false);
     }
     game.islandNavGrids.set(radius, grid);
   }
-  const grid = game.islandNavGrids.get(radius).clone();
+  // 按船体半径复用海图。上次查询的舰艇和临时放行格先复原，再按本方视野绘制本次障碍。
+  const grid = game.islandNavGrids.get(radius);
+  grid.restoreObstacles();
   // 沿岸受阻后绕开已知的敌我船体，不通过路径规划读取迷雾中的舰艇。
   const peers=game.units.filter(v=>v!==unit&&v.hp>0&&!v.embarkedIn&&(!v.order||unit.navalStalled)&&unitLayer(v)===unitLayer(unit)&&(v.owner===unit.owner||game.canSeeEntity(unit.owner,v))&&Math.hypot(v.x-unit.x,v.y-unit.y)<900&&Math.hypot(v.x-goal.x,v.y-goal.y)>unitRadius(v)+radius+stopDistance);
   for(const peer of peers){
     const clearance=radius+unitRadius(peer)+12;
     for(let y=Math.max(0,Math.floor((peer.y-clearance)/cell));y<Math.min(rows,Math.ceil((peer.y+clearance)/cell));y++)for(let x=Math.max(0,Math.floor((peer.x-clearance)/cell));x<Math.min(cols,Math.ceil((peer.x+clearance)/cell));x++){
-      if(Math.hypot((x+.5)*cell-peer.x,(y+.5)*cell-peer.y)<clearance)grid.setWalkableAt(x,y,false);
+      if(Math.hypot((x+.5)*cell-peer.x,(y+.5)*cell-peer.y)<clearance)grid.setTemporary(x,y,false);
     }
   }
   const pos = p => [Math.max(0, Math.min(cols - 1, Math.floor(p.x / cell))), Math.max(0, Math.min(rows - 1, Math.floor(p.y / cell)))];
   const [sx, sy] = pos(unit), [gx, gy] = pos(goal);
-  grid.setWalkableAt(sx, sy, true);
+  grid.setTemporary(sx, sy, true);
   if (game.isNavalBlocked(goal.x, goal.y, radius)) return [];
-  grid.setWalkableAt(gx, gy, true);
+  grid.setTemporary(gx, gy, true);
   const finder = new PF.AStarFinder({ allowDiagonal: true, dontCrossCorners: true, heuristic: PF.Heuristic.octile });
-  const path = finder.findPath(sx, sy, gx, gy, grid);
+  const path = grid.search(finder, sx, sy, gx, gy);
   return PF.Util.compressPath(path).slice(1).map(([x, y]) => ({ x: (x + .5) * cell, y: (y + .5) * cell }));
 }
 

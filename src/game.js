@@ -25,13 +25,14 @@ import { createBattleId, legacyBattleId } from './battle-identity.js';
 import { unitCostFor, unitHealthFor } from './unit-specs.js';
 import { bridgeBlocksDirectShot } from './bridge-fire.js';
 import { AI_DIFFICULTIES, BUILDINGS, CORE_BUILDINGS, FACTIONS, MAPS, ORE_VALUES, PRODUCERS, UNITS, WORLD, supportsMap, supportsNuclearMap } from './data.js';
-import { formationOffsets, separateUnits, UnitSpatialIndex, unitLayer, unitRadius } from './unit-spacing.js';
+import { moveSlots, seekCover, slotGoal, squadOperations, updateEscort } from './squad-operations.js';
+import { separateUnits, UnitSpatialIndex, unitLayer, unitRadius } from './unit-spacing.js';
 import { commandQueue } from './command-queue.js';
 import { combatStanceCommands, supportsCombatStance, combatStance, weaponsHeld } from './combat-stance.js';
 import { modernCombat } from './modern-combat.js';
 import { productionDuration, productionExit } from './battlefield-details.js';
 import { equipmentProfile } from './equipment.js';
-import { tacticalDamage } from './tactical-rules.js';
+import { inCover, tacticalDamage } from './tactical-rules.js';
 import { createSave, SNAPSHOT_FIELDS, validateSave } from './savegame.js';
 import { FREIGHT_TYPES, logisticsEconomy } from './logistics-economy.js';
 import { isLunarRobot, lunarBuildingProfile, lunarRobots, ROBOT_ENERGY, ROBOT_SPECS } from './lunar-robots.js';
@@ -130,6 +131,8 @@ export class Game {
     this.pendingMoves = [];
     this.collectingMoves = false;
     this.selected = [];
+    this.formationMode = 'square';
+    this.smartCover = true;
     this.orderMode = null;
     this.pendingBuilding = null;
     this.placingBuilding = false;
@@ -190,6 +193,7 @@ export class Game {
     game.nuclearEnabled=copy.config.nuclearEnabled===true;game.pendingNuclear=copy.state.pendingNuclear===true;
     game.difficulty = AI_DIFFICULTIES[copy.config.difficulty];
     for (const key of SNAPSHOT_FIELDS) game[key] = copy.state[key];
+    game.formationMode = copy.state.formationMode ?? 'square'; game.smartCover = copy.state.smartCover ?? true;
     for(const p of game.players){p.nuclearCharge??=0;p.nuclearSpent??=false;p.nuclearPending??=null;}
     game.battleStats = copy.state.battleStats || createBattleStats(game.time,game.playerCount);
     game.battleStats.unitLosses ||= createLossBreakdown(game.time,game.playerCount);
@@ -246,7 +250,7 @@ export class Game {
   sides(){return this.players.map(p=>p.side);}
   isAlly(side,other){return alliedSeats(this.mapId,this.skirmishLayout,side,other);}
   enemySides(side){return this.sides().filter(s=>!this.isAlly(s,side)&&!this.players[s].eliminated);}
-  enemyUnits(side,type){return this.units.filter(u=>!this.isAlly(u.owner,side)&&u.hp>0&&!u.embarkedIn&&(!type||u.type===type));}
+  enemyUnits(side,type){return this.units.filter(u=>(!type||u.type===type)&&u.hp>0&&!u.embarkedIn&&!this.isAlly(u.owner,side));}
   enemyBuildings(side,type){return this.buildings.filter(b=>!this.isAlly(b.owner,side)&&b.hp>0&&(!type||b.type===type));}
   isAI(side){return this.players[side]?.controlType==='ai'||this.players[side]?.controlType===undefined&&!this.multiplayer&&side===1;}
   enemyObjective(side){const target=this.nearestEnemySide(side);const point=this.enemyBuildings(side,'hq').find(b=>b.owner===target&&this.canSeeEntity(side,b))||this.map.spawns?.[target]||{x:side?300:this.world.width-300,y:this.homeY};return {x:point.x,y:point.y};}
@@ -277,7 +281,7 @@ export class Game {
         const [engineerX, engineerY] = mirror(505, 540);
         this.spawnUnit(side, 'engineer', engineerX, engineerY);
         this.addBuilding(side, 'dock', harbor.x, harbor.y);
-        const patrol = this.findNavalSpawn(harbor);
+        const patrol = this.map.patrolStarts?.[side] ?? this.findNavalSpawn(harbor);
         if (patrol) this.spawnUnit(side, 'patrol', patrol.x, patrol.y);
         if (this.map.startingLanding) {
           const shore = this.map.landingApproaches[side];
@@ -554,10 +558,11 @@ export class Game {
 
   command(x, y, attackMove = false, side = 0, append = false) {
     if(this.isControlLocked(side))return false;
+    if (this.orderMode === 'escort') return this.escortAt(x, y, side);
     if(this.orderMode==='jointMove')return this.commandJointMove(x,y,side);
     if (append) { this.orderMode = null; return this.appendWaypoint(x, y, attackMove, side); }
     const patrol = this.orderMode === 'patrol';
-    const selectedUnits = this.selected.map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && !e.embarkedIn && !e.reinforcement && !protectedPassenger(e) && !FREIGHT_TYPES.includes(e.type));
+    const selectedUnits = [...new Set(this.selected)].map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && e.hp > 0 && !e.embarkedIn && !e.reinforcement && !protectedPassenger(e) && !FREIGHT_TYPES.includes(e.type));
     if (!selectedUnits.length) {
       for (const id of this.selected) this.setRallyPoint(side, id, x, y);
       return;
@@ -570,12 +575,11 @@ export class Game {
     const airbase = !attackMove && !patrol && this.ownedBuildings(side, 'airfield').find(b => distance(b, { x, y }) <= b.size * .65);
     const port = !attackMove && !patrol && this.ownedBuildings(side, 'dock').find(b => distance(b, { x, y }) <= b.size * .65);
     if(side===0)this.commandIssued=true;
-    const offsets = formationOffsets(selectedUnits, { x, y });
+    const slots = moveSlots(this, selectedUnits, x, y, patrol);
     selectedUnits.forEach(u => {
-      delete u.jointMission;u.orderQueue = [];
-      const offset = offsets.get(u.id);
+      delete u.jointMission; delete u.escort; delete u.coverStopped; u.orderQueue = [];
+      const goal = slotGoal(slots.get(u.id));
       if (patrol) {
-        const goal = this.resolveMoveGoal(u, clamp(x + offset.x, 20, this.world.width - 20), clamp(y + offset.y, 20, this.world.height - 20));
         u.order = { type: 'patrol', ...goal, originX: u.x, originY: u.y, destinationX: goal.x, destinationY: goal.y };
       }
       else if (airbase && UNITS[u.type].tags.includes('air') && !u.homeCarrierId) { this.requestResupply(u, airbase); u.resumeOrder = null; }
@@ -588,7 +592,6 @@ export class Game {
       else if (enemy && u.type==='swarmCarrier') u.order={type:'attackMove',x:enemy.x,y:enemy.y};
       else if (enemy && this.canAttack(u, enemy)) u.order = { type: 'attack', targetId: enemy.id, x: enemy.x, y: enemy.y };
       else {
-        const goal = this.resolveMoveGoal(u, clamp(x + offset.x, 20, this.world.width - 20), clamp(y + offset.y, 20, this.world.height - 20));
         u.order = { type: attackMove ? 'attackMove' : 'move', ...goal, ...(selectedUnits.length > 1 ? { formation: true } : {}) };
       }
       if (supportsCombatStance(u) && ['attack', 'attackMove', 'patrol'].includes(u.order?.type)) u.combatStance = 'free';
@@ -604,7 +607,16 @@ export class Game {
   stopSelected(side = 0) {
     if(this.isControlLocked(side))return false;
     if (this.selected.some(id => this.getEntity(id)?.kind === 'unit')) this.events.voice?.('stopOrder');
-    this.selected.map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && !FREIGHT_TYPES.includes(e.type)).forEach(u => { delete u.jointMission;if(this.commandVersion===1&&side===0&&u.fuel>0){u.fuelOverrideUntil=this.time+12;delete u.fuelReturn;delete u.fuelServiceId;}u.order = null; u.orderQueue = []; u.resumeOrder = null; u.path = []; if (u.type === 'supply') u.autoSupply = false; if (supportsDroneAutonomy(u)) u.droneRole = 'hold'; });
+    this.selected.map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && !FREIGHT_TYPES.includes(e.type)).forEach(u => {
+      delete u.jointMission; delete u.escort;
+      if (!this.multiplayer && u.type === 'rifle') u.coverStopped = true;
+      if (this.commandVersion === 1 && side === 0 && u.fuel > 0) {
+        u.fuelOverrideUntil = this.time + 12; delete u.fuelReturn; delete u.fuelServiceId;
+      }
+      u.order = null; u.orderQueue = []; u.resumeOrder = null; u.path = [];
+      if (u.type === 'supply') u.autoSupply = false;
+      if (supportsDroneAutonomy(u)) u.droneRole = 'hold';
+    });
     this.orderMode = null;
   }
 
@@ -912,6 +924,7 @@ export class Game {
     if (FREIGHT_TYPES.includes(u.type)) { this.updateFreight(u, dt); return; }
     if(this.updateFuelRecipient(u,dt))return;
     if(this.updateFuelSupport(u,dt))return;
+    if (u.escort && this.time >= u.stunUntil) updateEscort(this, u);
     this.advanceQueuedOrder(u);
     if(this.time>=u.stunUntil&&this.updateSpecialOrder(u,dt))return;
     if (u.type === 'harvester') {
@@ -932,7 +945,7 @@ export class Game {
     this.serviceIdleUnit(u, dt);
     if (u.order?.type === 'board') { this.boardTransport(u, dt); return; }
     if (u.type === 'supply') { this.updateSupply(u, dt); return; }
-    if (d.ammo && !(this.commandVersion===1&&u.type==='amphibious') && !isLunarRobot(this.map, u.type) && (u.ammo <= 0 || u.type === 'carrier' && u.wing <= 0) && u.order?.type !== 'rearm' && !(this.commandVersion===1&&u.owner===0&&['move','patrol','board'].includes(u.order?.type))) {
+    if (d.ammo && !(this.commandVersion===1&&u.type==='amphibious') && !isLunarRobot(this.map, u.type) && (u.ammo <= 0 || u.type === 'carrier' && u.wing <= 0) && u.order?.type !== 'rearm' && !(this.commandVersion===1&&u.owner===0&&!u.escort&&!u.order?.takeCover&&['move','patrol','board'].includes(u.order?.type))) {
       u.resumeOrder = u.order;
       u.order = { type: 'rearm' };
       u.path = [];
@@ -955,7 +968,10 @@ export class Game {
           if (u.owner === 0) this.events.notice?.(site.kind==='resource'?'能源仓已接管：40 电力、有限库存与前哨扩建已接入。':site.id.startsWith('oil') ? '油井已占领：每秒增加 11 资金' : '雷达信标已占领：中央视野与小地图已接入');
           if (u.owner === 0) this.events.voice?.(site.id.startsWith('oil') ? 'oilCaptured' : 'beaconCaptured');
         } else if (site) this.moveUnit(u, site, dt, 26);
-      } else if (!this.patrolStep(u, dt) && u.order?.type === 'move') this.moveUnit(u, u.order, dt, 8);
+      } else if (!this.patrolStep(u, dt) && ['move','attackMove'].includes(u.order?.type)) {
+        if (distance(u, u.order) > 10) this.moveUnit(u, u.order, dt, 8);
+        else u.order = null;
+      }
       return;
     }
     if (d.damage === 0) {
@@ -985,9 +1001,16 @@ export class Game {
       target = null;
     }
     if (!target || target.hp <= 0) { if (u.order?.type === 'attack') u.order = null; target = null; }
-    const holdingDrone = supportsDroneAutonomy(u) && u.droneRole === 'hold', guarding = combatStance(u) === 'guard';
+    const coverEnabled = u.type === 'rifle' && !this.multiplayer && (u.owner !== 0 || this.smartCover !== false) && this.map.cover?.length;
+    if (coverEnabled && u.order?.onSight) seekCover(this, u, u.order);
+    const holdCover = coverEnabled && !u.order && inCover(this.map, u);
+    // 攻击移动在接近掩体前仍会迎敌，最后一小段才优先抢占分配的位置。
+    const takingCover = !!u.order?.takeCover && (u.order.type === 'move' || distance(u, u.order) <= 120);
+    const holdingDrone = supportsDroneAutonomy(u) && u.droneRole === 'hold';
+    const guarding = combatStance(u) === 'guard' || !!u.escort || !!u.coverStopped || !!holdCover || takingCover;
     const acquisition = guarding ? d.range : u.order?.type !== 'move' && !holdingDrone ? d.tags.includes('artillery') ? Math.max(d.sight, d.range) : d.sight : d.range * 0.85;
     if (!target) target = this.closestEnemy(u, acquisition, u.owner, guarding);
+    if (target && coverEnabled && !guarding && !u.order) seekCover(this, u);
     if (target) {
       const range = this.unitRange(u, target);
       const reach = u.type === 'bomber' ? 28 : range + (target.kind === 'building' ? target.size * 0.36 : 0);
@@ -1008,8 +1031,10 @@ export class Game {
       }
       const flightGoal = aircraftAttackGoal(u, target, reach, this.map.future);
       if (flightGoal) { this.moveUnit(u, flightGoal, dt, 0); return; }
-      if (u.order?.type === 'move') this.moveUnit(u, u.order, dt, 8);
-      else if (!guarding && d.minRange && dist < d.minRange) {
+      if (u.order?.type === 'move' || takingCover) {
+        if ((takingCover || u.order.following || !this.multiplayer && u.orderQueue?.length) && distance(u, u.order) <= 10) u.order = null;
+        else this.moveUnit(u, u.order, dt, 8);
+      } else if (!guarding && d.minRange && dist < d.minRange) {
         const angle = Math.atan2(u.y - target.y, u.x - target.x);
         const goal = this.resolveMoveGoal(u, clamp(u.x + Math.cos(angle) * 100, 20, this.world.width - 20), clamp(u.y + Math.sin(angle) * 100, 20, this.world.height - 20));
         this.moveUnit(u, goal, dt, 8); u.deployProgress = 0;
@@ -1128,7 +1153,7 @@ export class Game {
     return { x: clamp(x, water.x1 + radius, water.x2 - radius), y: clamp(y, water.y1 + radius, water.y2 - radius) };
   }
 
-  resolveMoveGoal(unit, x, y) {
+  resolveMoveGoal(unit, x, y, terrain = null) {
     if (UNITS[unit.type].tags.includes('ship')) return this.navalGoal(x, y, unitRadius(unit));
     if (UNITS[unit.type].tags.includes('air') || !this.isGroundBlocked(x, y, UNITS[unit.type].tags.includes('infantry') ? 6 : 14)) return { x, y };
     const radius = UNITS[unit.type].tags.includes('infantry') ? 6 : 14;
@@ -1139,8 +1164,15 @@ export class Game {
     for(let ring=0;ring<Math.max(cols,rows);ring++){
       for(let cy=Math.max(0,gy-ring);cy<=Math.min(rows-1,gy+ring);cy++)for(let cx=Math.max(0,gx-ring);cx<=Math.min(cols-1,gx+ring);cx++){
         if(ring&&Math.max(Math.abs(cx-gx),Math.abs(cy-gy))!==ring)continue;
+        // 同次编队预览会多次扫到同一座海岛。只复用地形判断，落点评分仍按各自起点计算。
+        const index = (cy * cols + cx) * 2 + (radius === 6 ? 0 : 1);
+        if (terrain?.[index] === 1) continue;
         const candidate={x:(cx+.5)*cell,y:(cy+.5)*cell};
-        if(this.isGroundBlocked(candidate.x,candidate.y,radius))continue;
+        if (terrain?.[index] !== 2) {
+          const blocked = this.isGroundBlocked(candidate.x, candidate.y, radius);
+          if (terrain) terrain[index] = blocked ? 1 : 2;
+          if (blocked) continue;
+        }
         const score=distance(candidate,{x,y})+distance(candidate,unit)*.15;
         if(score<bestScore){best=candidate;bestScore=score;}
       }
@@ -1298,7 +1330,7 @@ export class Game {
 
   closestEnemy(source, range, owner, stationary = false) {
     let nearest = null, best = stationary ? Infinity : range;
-    for (const target of this.combatIndex?this.combatIndex.query(source,Math.max(range,UNITS[source.type]?.range||0)+180):[...this.units,...this.buildings]) {
+    for (const target of this.combatIndex?this.combatIndex.query(source,Math.max(range,UNITS[source.type]?.range||0)+180,owner):[...this.units,...this.buildings]) {
       if (this.isAlly(target.owner,owner) || target.hp <= 0 || target.embarkedIn) continue;
       // 待接管的任务设施不触发我方自动开火，仍允许玩家主动破坏并承担修复代价。
       if(owner===0&&target.kind==='building'&&theaterFacility(this,target.id))continue;
@@ -1431,9 +1463,10 @@ export class Game {
     };
     const blockers = [], toGoal = distance(u, goal);
     for (const other of neighbors) {
-      const radius = unitRadius(other), gap = distance(other, goal);
-      if (gap <= radius + stopDistance) continue;
-      if (!blocksAhead(other, radius) && (other.order || gap >= toGoal || distance(other, u) >= 200)) continue;
+      const radius = unitRadius(other), ahead = blocksAhead(other, radius);
+      if (!ahead && other.order) continue;
+      const gap = distance(other, goal);
+      if (gap <= radius + stopDistance || (!ahead && (gap >= toGoal || distance(other, u) >= 200))) continue;
       if (other.owner === u.owner || this.canSeeEntity(u.owner, other)) blockers.push(other);
     }
     if (this.time >= (u.avoidRepathAt || 0) && (blockers.length || this.buildings.some(b =>
@@ -1526,8 +1559,13 @@ export class Game {
   }
 
   findPath(u, goal, stopDistance, obstacles = []) {
-    // 把整片已知驻军纳入路线，避免只绕眼前一辆车后又撞上下一排。
-    const parked = this.units.filter(v => !canCrush(u, v, this) && v !== u && v.hp > 0 && !v.embarkedIn && unitLayer(v) === 'ground' && (!v.order || v.order.type === 'rearm') && distance(v, u) < 900 && (v.owner === u.owner || this.canSeeEntity(u.owner, v)));
+    const base = this.world.cell;
+    // 普通路线总会强制打开起点，同格目标不会产生任何路径点。编队可能改用半格或另找集结位，仍走完整流程。
+    if (!u.order?.formation && Math.floor(u.x / base) === Math.floor(goal.x / base) && Math.floor(u.y / base) === Math.floor(goal.y / base)) return [];
+    // 先排除行进中的部队和范围外的驻军，再检查兵种、碾压和可见性。保持原数组顺序。
+    const parked = this.units.filter(v => v !== u && (!v.order || v.order.type === 'rearm') && v.hp > 0 && !v.embarkedIn &&
+      Math.abs(v.x - u.x) < 900 && Math.abs(v.y - u.y) < 900 && unitLayer(v) === 'ground' && !canCrush(u, v, this) &&
+      distance(v, u) < 900 && (v.owner === u.owner || this.canSeeEntity(u.owner, v)));
     const parkedIds = new Set(parked.map(v => v.id));
     obstacles = [...new Set([...obstacles, ...parked])];
     // 驻军之间使用更细的导航格，避免可通行的编队空位被四十单位网格抹掉。
@@ -1545,10 +1583,18 @@ export class Game {
     }
     const grid = this.groundNavigation.get(terrainKey);
     grid.restoreObstacles();
+    const sx = clamp(Math.floor(u.x / cell), 0, cols - 1), sy = clamp(Math.floor(u.y / cell), 0, rows - 1);
+    let ex = clamp(Math.floor(goal.x / cell), 0, cols - 1), ey = clamp(Math.floor(goal.y / cell), 0, rows - 1);
+    // 正交相邻只可能直达或原地收尾。若目标被挡，强制可走的起点是唯一评分恰为 1 的替代格。
+    // 沿用一般路线的视野和半径规则，只检查目标格中心，避免逐次铺设全图临时障碍。
+    const neighbor = !u.order?.formation && Math.abs(sx - ex) + Math.abs(sy - ey) === 1
+      ? { x: (ex + .5) * cell, y: (ey + .5) * cell } : null;
+    if (neighbor && !grid.isWalkableAt(ex, ey)) return [];
     for (const b of this.buildings) {
       if (b.hp <= 0 || !this.canSeeEntity(u.owner, b)) continue;
       const r = b.size * 0.49 + (UNITS[u.type].tags.includes('infantry') ? 4 : 11);
-      grid.blockBuilding(b, cell, r);
+      if (!neighbor) grid.blockBuilding(b, cell, r);
+      else if (Math.abs(b.x - neighbor.x) < r && Math.abs(b.y - neighbor.y) < r && distance(neighbor, b) < r) return [];
     }
     // 只绕开附近已知的同层单位，避免通过寻路提前泄露迷雾内的敌军。
     for (const other of obstacles) {
@@ -1557,14 +1603,17 @@ export class Game {
       // 网格中心保留半格余量；实际车距由局部避让约束，避免窄桥被粗网格误封死。
       const radius = u.type === 'supply' || parkedIds.has(other.id) ? unitRadius(u) + unitRadius(other) + cell * .35 : Math.max(unitRadius(other),unitRadius(u) + unitRadius(other) - cell * .45);
       if (!parkedIds.has(other.id) && distance(other, goal) < radius + stopDistance) continue;
+      if (neighbor) {
+        if ((neighbor.x - other.x) ** 2 + (neighbor.y - other.y) ** 2 < radius * radius) return [];
+        continue;
+      }
       for (let y = Math.max(0, Math.floor((other.y - radius) / cell)); y <= Math.min(rows - 1, Math.floor((other.y + radius) / cell)); y++) {
         for (let x = Math.max(0, Math.floor((other.x - radius) / cell)); x <= Math.min(cols - 1, Math.floor((other.x + radius) / cell)); x++) {
           if (((x + .5) * cell - other.x) ** 2 + ((y + .5) * cell - other.y) ** 2 < radius * radius) grid.setTemporary(x, y, false);
         }
       }
     }
-    const sx = clamp(Math.floor(u.x / cell), 0, cols - 1), sy = clamp(Math.floor(u.y / cell), 0, rows - 1);
-    let ex = clamp(Math.floor(goal.x / cell), 0, cols - 1), ey = clamp(Math.floor(goal.y / cell), 0, rows - 1);
+    if (neighbor) return [neighbor];
     grid.setTemporary(sx, sy, true);
     if (!grid.isWalkableAt(ex, ey)) {
       let best = Infinity, found = null;
@@ -1580,7 +1629,8 @@ export class Game {
       }
       if (found) [ex, ey] = found;
     }
-    if (!grid.isWalkableAt(ex, ey)) return [];
+    // 遇到封闭的目标格，修正得到的最佳终点也可能是起点。停滞编队仍需执行下方的可达性搜索。
+    if (!grid.isWalkableAt(ex, ey) || (sx === ex && sy === ey && !(u.navigationStalled && u.order?.formation))) return [];
     const finder = new PF.AStarFinder({ allowDiagonal: true, dontCrossCorners: true, heuristic: PF.Heuristic.octile });
     let rawPath = grid.search(finder,sx,sy,ex,ey);
     if ((!rawPath.length || u.navigationStalled) && u.order?.formation && parked.some(v => v.owner === u.owner && distance(v, goal) < 240) && distance(u, goal) < 500 && ['move', 'attackMove'].includes(u.order.type) && distance(u.order, goal) < 1) {
@@ -1909,4 +1959,4 @@ export class Game {
   }
 }
 
-Object.assign(Game.prototype, commandDoctrines, jointOperations, snowCampaign, fuelSystem, frontlineOperations, frontlineAI, submarineCruise, modernCombat, logisticsEconomy, lunarRobots, intelligenceCombat, droneAutonomy, strategicCombat,deterrenceCombat,commandQueue,challengeCombat,combatStanceCommands);
+Object.assign(Game.prototype, squadOperations, commandDoctrines, jointOperations, snowCampaign, fuelSystem, frontlineOperations, frontlineAI, submarineCruise, modernCombat, logisticsEconomy, lunarRobots, intelligenceCombat, droneAutonomy, strategicCombat,deterrenceCombat,commandQueue,challengeCombat,combatStanceCommands);

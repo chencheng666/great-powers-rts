@@ -1,8 +1,15 @@
 {
-  "version": "5.0.2",
-  "releaseTag": "v5.0.2",
-  "createdAt": "2026-12-14T00:53:14+00:00",
+  "version": "5.1.0",
+  "releaseTag": "v5.1.0",
+  "createdAt": "2026-12-21T02:00:50+00:00",
   "files": [
+    {
+      "name": "packages/Great-Powers-RTS-v5.1.0-20261221-frontline-r1.zip",
+      "label": "5.1.0 · 智能前线 · 免安装离线单机 ZIP",
+      "size": 70313993,
+      "sha256": "0c7c25342e9b8d48b3f71b01d3ea360244837376333ddc460a22256bea397d4c",
+      "status": "完整解压后打开 PLAY.html。选中部队点「队形」切换阵型，按 G 暂停并规划路线。"
+    },
     {
       "name": "packages/Great-Powers-RTS-v5.0.2-20261214-surge-r1.zip",
       "label": "5.0.2 · 桥下识船与交火特效 · 免安装离线单机 ZIP",
@@ -1236,9 +1243,10 @@
       "status": "CI构建通过，大小与SHA256来自GitHub发行API；未在全部对应硬件实测，Mac未公证、Windows未签名。"
     }
   ],
-  "webReleaseTag": "v5.0.2",
-  "updatedAt": "2026-12-14",
+  "webReleaseTag": "v5.1.0",
+  "updatedAt": "2026-12-21",
   "archiveTags": [
+    "v5.0.2",
     "v5.0.1",
     "v5.0.0",
     "v4.0.1",
@@ -1258,8 +1266,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v5.0.2-20261214-surge-r1.zip",
-  "webBuild": "20261214-surge-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v5.1.0-20261221-frontline-r1.zip",
+  "webBuild": "20261221-frontline-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

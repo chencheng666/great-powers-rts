@@ -1,4 +1,5 @@
 import { readGrowth, equipAppearance, growthAppearance, GROWTH_REWARDS, shareText } from './growth-rewards.js';
+import { MAIN_MAPS } from './map-discovery.js';
 import { MAPS } from './data.js';
 const dialog=document.querySelector('#growth-dialog'), content=document.querySelector('#growth-content'),status=document.querySelector('#growth-status');
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e;};
@@ -10,7 +11,7 @@ function render(){
     content.append(node('h3','下一程 · 赢一局，也试试另一种战场'));
     const goals=[['首胜纪念',Math.min(1,p.profile.wins),1,'青铜涂装'],['挑战突破',Math.min(1,p.challengeWins),1,'挑战紫晶涂装'],['久经战阵',Math.min(3,p.profile.wins),3,'基地功勋标识'],['跨域远征',Math.min(2,p.profile.maps.length),2,'配合3胜解锁青玉涂装与先锋试炼']];
     for(const [title,value,total,reward] of goals){const row=node('div');row.className='growth-goal';row.append(node('strong',`${title} · ${value}/${total}`),node('small',reward));const bar=document.createElement('progress');bar.max=total;bar.value=value;row.append(bar);content.append(row);}
-    const day=Math.floor((Date.now()+8*3600000)/86400000), pool=['valleyTraining','canyon','strait','archipelago','meridian'],id=p.profile.wins?pool[day%pool.length]:'valleyTraining';
+    const day=Math.floor((Date.now()+8*3600000)/86400000), pool=MAIN_MAPS,id=p.profile.wins?pool[day%pool.length]:'valleyTraining';
     content.append(node('h3','今日推荐战区'));
     const recommend=node('button',`${MAPS[id].name} · 去选择`);recommend.type='button';recommend.className='secondary-btn';recommend.onclick=()=>chooseMap(id);content.append(recommend,node('p','首胜前推荐灰谷入门，之后每日轮换；不要求连续签到，没有游玩也不会扣积分或收回奖励。'));
     const challenge=node('button','前往战术挑战');challenge.type='button';challenge.className='secondary-btn';challenge.onclick=()=>{dialog.close();document.querySelector('#challenge-btn').click();};content.append(challenge);

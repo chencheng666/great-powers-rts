@@ -1,3 +1,5 @@
+import { frontlineUI } from './frontline-ui.js';
+import { MAIN_MAPS, deploymentMap, onlineMap } from './map-discovery.js';
 import { savePhoto } from './field-photo.js';
 import { RELAY, relayScores } from './tidal-relay.js';
 import { relayPanel, relayChart, relayReport, relayRules } from './relay-ui.js';
@@ -85,6 +87,7 @@ import { battleReportHTML } from './battle-report.js';
 import './battle-report.css';
 import './mobile-battle.css';
 import './fan-feedback.css';
+import './frontline.css';
 import './v5.css';
 import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode, EdgeScroll, advanceMapPan } from './map-gestures.js';
 import { BackgroundPause } from './background-pause.js';
@@ -101,7 +104,7 @@ setupBattleUI();
 setupUnitPresentation(() => state.renderer);
 const updateBattleTutorial = setupTutorial({onAction(step) {
   const g=state.game;if(!g?.running||g.paused)return;
-  if(step===0){const u=g.activeUnits(0,'tank')[0]||g.activeUnits(0)[0];if(u)state.renderer.centerOn(u.x,u.y);toast('轻点己方部队，选中后会出现生命条');return;}
+  if(step===0){const u=g.activeUnits(0,'tank')[0]||g.activeUnits(0)[0];if(u){g.selectEntity(u);state.renderer.centerOn(u.x,u.y);toast('已选中部队。右键点地面或使用「移动」。');}return;}
   if(step===1){$('#move-btn').click();return;}
   if (step === 4) {
     const target = g.activeUnits(0).find(u => u.hp < u.maxHp) || g.activeUnits(0, 'supply')[0];
@@ -141,11 +144,11 @@ const selectionStatus = entity => {
   if (entity.type === 'counterIntel' && entity.owner === 0) return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)} · ${COUNTER_INTEL_LABELS[state.game.counterIntelState(entity)] || '状态同步中'}`;
   if(entity.type==='nuclearSilo'){const p=state.game.players[entity.owner];return `生命 ${Math.ceil(entity.hp)} / ${entity.maxHp} · ${p.nuclearSpent?'本局已发射':p.nuclearPending?'发射准备中':`准备 ${Math.floor(p.nuclearCharge||0)} / 240 秒`}`;}
   if (entity.kind === 'unit' && isLunarRobot(state.game.map, entity.type)) return `机体 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)} · 电池 ${Math.ceil(entity.battery)}%${entity.order?.type === 'rearm' ? entity.battery <= 0 ? ' · 电池耗尽，等待供电救援' : ' · 返场充电／维修' : ''}${entity.stunUntil > state.game.time ? ' · 瘫痪' : ''}`;
-  return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)}${entity.type === 'harvester' ? ` · 矿石 ${Math.floor(entity.cargo)} / 210` : ''}${d?.ammo ? ` · 弹药 ${entity.ammo} / ${d.ammo}` : ''}${d?.capacity && entity.type!=='carrier' ? ` · 载重 ${state.game.transportLoad(entity)} / ${d.capacity} 格 · ${entity.passengers.length} 单位` : ''}${entity.type === 'supply' ? ` · 库存 ${Math.floor(entity.stock)} / ${d.stock} · ${entity.autoSupply !== false ? '自动保障' : '驻点保障'}` : ''}${supportsDroneAutonomy(entity) ? ` · ${entity.autoDrone ? DRONE_ROLES[entity.droneRole] || '自主值守' : '手动控制'}` : ''}${entity.type === 'carrier' ? ` · ${carrierAirGroupLabel(state.game, entity)} · 自卫弹 ${entity.defenseAmmo ?? 12} / 12` : ''}${entity.type === 'laser' ? ` · 热量 ${Math.ceil(entity.heat)}%${entity.overheated ? ' 冷却中' : ''}` : ''}${entity.type === 'rocket' ? ` · 展开 ${entity.deployProgress.toFixed(1)} / 2 秒` : ''}${entity.type === 'submarine' ? state.game.submarineSurfaced(entity) ? entity.fuelServiceId?' · 补给浮航':' · 港口浮航' : entity.exposedUntil > state.game.time ? ' · 暴露' : ' · 潜航' : ''}${entity.jammedUntil > state.game.time ? ' · 受干扰' : ''}${entity.order?.type === 'rearm' || entity.order?.type === 'restock' ? (state.game.mapId === 'caiStrait' && d?.tags.includes('ship') ? Number.isInteger(entity.order.berthSlot) ? ' · 返港泊位 '+String(entity.order.berthSlot+1).padStart(2,'0') : ' · 等待分配泊位' : ' · 返场补给') : ''}${entity.jointMission?` · 联合任务：${entity.fuelReturn?'整补后归队':entity.jointMission.stage==='assemble'?'集结中':'分段推进'}`:''}`;
+  return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)}${entity.type === 'harvester' ? ` · 矿石 ${Math.floor(entity.cargo)} / 210` : ''}${d?.ammo ? ` · 弹药 ${entity.ammo} / ${d.ammo}` : ''}${d?.capacity && entity.type!=='carrier' ? ` · 载重 ${state.game.transportLoad(entity)} / ${d.capacity} 格 · ${entity.passengers.length} 单位` : ''}${entity.type === 'supply' ? ` · 库存 ${Math.floor(entity.stock)} / ${d.stock} · ${entity.autoSupply !== false ? '自动保障' : '驻点保障'}` : ''}${supportsDroneAutonomy(entity) ? ` · ${entity.autoDrone ? DRONE_ROLES[entity.droneRole] || '自主值守' : '手动控制'}` : ''}${entity.type === 'carrier' ? ` · ${carrierAirGroupLabel(state.game, entity)} · 自卫弹 ${entity.defenseAmmo ?? 12} / 12` : ''}${entity.type === 'laser' ? ` · 热量 ${Math.ceil(entity.heat)}%${entity.overheated ? ' 冷却中' : ''}` : ''}${entity.type === 'rocket' ? ` · 展开 ${entity.deployProgress.toFixed(1)} / 2 秒` : ''}${entity.type === 'submarine' ? state.game.submarineSurfaced(entity) ? entity.fuelServiceId?' · 补给浮航':' · 港口浮航' : entity.exposedUntil > state.game.time ? ' · 暴露' : ' · 潜航' : ''}${entity.jammedUntil > state.game.time ? ' · 受干扰' : ''}${entity.order?.type === 'rearm' || entity.order?.type === 'restock' ? (state.game.mapId === 'caiStrait' && d?.tags.includes('ship') ? Number.isInteger(entity.order.berthSlot) ? ' · 返港泊位 '+String(entity.order.berthSlot+1).padStart(2,'0') : ' · 等待分配泊位' : ' · 返场补给') : ''}${entity.escort?' · 正在护卫领队':''}${entity.jointMission?` · 联合任务：${entity.fuelReturn?'整补后归队':entity.jointMission.stage==='assemble'?'集结中':'分段推进'}`:''}`;
 };
 const icon = name => `<i data-lucide="${name}"></i>`;
 const refreshIcons = () => createIcons({ icons });
-const commandSelectionKey = g => `${g.paused}:${g.players[0].credits>=CRUISE.cost}:${g.isControlLocked(0)}:` + g.selected.map(id => { const u = g.getEntity(id); return `${id}:${u?.type==='carrier'?carrierAirGroupLabel(g,u):''}:${u?.fuelEmergencyAt!==undefined?Math.floor(g.time):0}:${Math.floor(u?.fuel??-1)}:${Math.floor(u?.fuelStock??-1)}:${u?.ammo}:${u?.autoFuel}:${u?.jointMission?.stage}:${u?.fuelReturn}:${u?.fuelServiceId}:${u?.order?.berthSlot ?? ''}:${u?.orderQueue?.length || 0}:${combatStance(u)}:${u?.type==='submarine'?cruiseAvailability(g,u):''}:${u?.cruiseAmmo || 0}:${Math.max(0,Math.ceil((u?.cruiseReadyAt||0)-g.time))}:${u?.type === 'counterIntel' && u.owner === 0 ? `${u.counterIntelEnabled !== false}:${g.counterIntelState(u)}` : ''}`; }).join(';');
+const commandSelectionKey = g => `${g.paused}:${g.players[0].credits>=CRUISE.cost}:${g.isControlLocked(0)}:` + g.selected.map(id => { const u = g.getEntity(id); return `${id}:${u?.type==='carrier'?carrierAirGroupLabel(g,u):''}:${u?.fuelEmergencyAt!==undefined?Math.floor(g.time):0}:${Math.floor(u?.fuel??-1)}:${Math.floor(u?.fuelStock??-1)}:${u?.ammo}:${u?.autoFuel}:${u?.escort?.leaderId}:${u?.jointMission?.stage}:${u?.fuelReturn}:${u?.fuelServiceId}:${u?.order?.berthSlot ?? ''}:${u?.orderQueue?.length || 0}:${combatStance(u)}:${u?.type==='submarine'?cruiseAvailability(g,u):''}:${u?.cruiseAmmo || 0}:${Math.max(0,Math.ceil((u?.cruiseReadyAt||0)-g.time))}:${u?.type === 'counterIntel' && u.owner === 0 ? `${u.counterIntelEnabled !== false}:${g.counterIntelState(u)}` : ''}`; }).join(';');
 
 const state = {
   game: null,
@@ -359,7 +362,7 @@ async function deployGame(save = null, onlinePayload = null) {
   refreshIcons();
   await new Promise(resolve => setTimeout(resolve, 0));
   try {
-    await prepareRenderer({lunar:!!MAPS[save?.config?.mapId || onlinePayload?.config?.mapId || $('#map-select').value]?.future});
+    await prepareRenderer({lunar:!!MAPS[openingMap]?.future});
   } catch (error) {
     playerTelemetry.error('resource', errorDetail(error, { stage: 'startup' }));
     toast(`战场素材载入失败：${error.message}`, true);
@@ -391,7 +394,7 @@ async function deployGame(save = null, onlinePayload = null) {
   if (save) {
     state.faction = state.game.players[0].faction; state.mapId = save.config.mapId;
     state.victoryMode = save.config.victoryMode; state.difficulty = save.config.difficulty;
-    $('#map-select').value = state.mapId; $('#map-select').dispatchEvent(new Event('change')); $('#difficulty-select').value = state.difficulty;
+    $('#map-select').value = deploymentMap(state.mapId, candidateMode); $('#map-select').dispatchEvent(new Event('change')); $('#difficulty-select').value = state.difficulty;
     $('#expanded-map').checked=state.game.battlefieldScale===1.5;
     drawFactionPicker(); $('#enemy-select').value = state.game.players[1].faction;
     document.querySelectorAll('[data-victory]').forEach(option => option.classList.toggle('active', option.dataset.victory === state.victoryMode));
@@ -454,15 +457,7 @@ async function deployGame(save = null, onlinePayload = null) {
   playerTelemetry.activeBattle=state.game.battleId;
   playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
   playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
-  if(!save && !onlinePayload && state.game.map.snowToSea && !state.game.relay && !state.game.campaign && !state.game.challenge && !state.game.sandbox && !state.snowOpeningSeen){
-    try { state.snowOpeningSeen=localStorage.getItem('gp-snow-first-v2')==='1'; } catch { /* 仅在当前会话记录。 */ }
-    if(!state.snowOpeningSeen && state.game.activeUnits(0,'patrol').length) {
-      state.snowOpening=state.game;
-      $('#snow-opening').hidden=false;
-      $('#snow-opening-focus').hidden=false;
-      $('#snow-opening-tip').textContent='先找到己方巡逻艇，再给它下达第一条航行指令。';
-    }
-  }
+  frontline.start(state.game,!save && !onlinePayload);
   requestAnimationFrame(now => frame(now, token));
   if (save) showModal('战局已恢复', `<p>${state.game.map.name} · ${seconds(state.game.time)} · ${state.game.faction.name}</p>`, `<button class="primary-btn" data-modal="resume">${icon('play')} 继续作战</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
   if(state.game.campaign&&!save)saveCampaignCheckpoint(true);
@@ -524,7 +519,7 @@ function advanceFrame(now, token) {
     sandboxNoticePending = true;
     toast('指挥官沙盘已解锁。谢谢你的热爱，也记得休息片刻。');
   }
-  if (sandboxNoticePending && !state.game.online && state.game.running && $('#modal').classList.contains('hidden')) { sandboxNoticePending = false; openSandbox(true); }
+  if (sandboxNoticePending && !frontline.planning() && !state.game.online && state.game.running && $('#modal').classList.contains('hidden')) { sandboxNoticePending = false; openSandbox(true); }
   if (!state.game.online && state.game.running && !state.game.paused && state.game.time >= state.nextAutoAt) {
     saveProgress('auto', false); state.nextAutoAt = state.game.time + 45;
   }
@@ -532,6 +527,7 @@ function advanceFrame(now, token) {
   // 按当前威胁状态同步，而非依赖解说事件；读档、重连和重复快照都不会漏报或叠音。
   gameAudio.syncNuclearWarnings(state.game.running ? state.game.nuclearWarnings() : []);
   state.renderer.render(now);
+  frontline.draw(now);
   gameAudio.syncBattle(state.game, state.renderer, dt);
   updateBuildingInspector(now);
   $('#zoom-level').textContent = `${Math.round(state.renderer.camera.zoom * 100)}%`;
@@ -541,6 +537,7 @@ function advanceFrame(now, token) {
 }
 
 function handleBattleFailure(error, retry = {}) {
+  frontline.reset();
   if (state.renderFailure) return;
   const contextLost = state.graphicsContextLost || /context.?lost|图形设备连接中断/i.test(error?.message || '');
   if(retry.startup)playerTelemetry.stage('failed',playerTelemetry.attemptMap);
@@ -600,25 +597,9 @@ async function recoverBattleView() {
   } catch (error) { handleBattleFailure(error, retry); }
 }
 
-function closeSnowOpening() {
-  if(!state.snowOpening)return;
-  state.snowOpening=null;
-  state.snowOpeningSeen=true;
-  $('#snow-opening').hidden=true;
-  try { localStorage.setItem('gp-snow-first-v2','1'); } catch { /* 继续当前战局。 */ }
-}
-
-$('#snow-opening-close').addEventListener('click',closeSnowOpening);
-$('#snow-opening-focus').addEventListener('click',()=>{
-  const game=state.snowOpening;
-  if(!game || game!==state.game)return;
-  const ship=game.activeUnits(0,'patrol')[0];
-  if(!ship){closeSnowOpening();return;}
-  game.selectEntity(ship);
-  state.renderer.centerOn(ship.x,ship.y);
-  updateSelection();
-  $('#snow-opening-focus').hidden=true;
-  $('#snow-opening-tip').textContent='巡逻艇已选中。右键点击附近水面，或使用“移动”指令选择目的地。';
+const frontline = frontlineUI(state,{
+  toast, clear:clearOrderButtons, refresh:()=>{updateUI(true);updateSelection();},
+  stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
@@ -629,14 +610,7 @@ function updateUI(force = false) {
   if (!g) return;
   const p = g.players[0];
   $('#joint-move-btn').hidden=!commandEnabled(g);
-  if(state.snowOpening===g){
-    const patrol=g.activeUnits(0,'patrol')[0];
-    if(!patrol || g.time>=60 || !g.running)closeSnowOpening();
-    else if(g.commandIssued && patrol.order?.type==='move'){
-      closeSnowOpening();
-      toast('巡逻艇已收到航行指令。补给船抵港后，物资会自动转为资金。');
-    }
-  }
+  frontline.sync();
   updateRelay(g);
   updateBattleTutorial(g);
   updateAttackAlert();
@@ -1057,7 +1031,7 @@ function requestMainMenu() {
 }
 
 function returnToMenu() {
-  closeSnowOpening();
+  frontline.reset();
   if(state.game?.running) playerTelemetry.stage('left',state.game.mapId,playerTelemetry.attempt,state.game);
   backgroundPause.cancel();
   if(state.game?.online)onlineClient.leave();
@@ -1103,6 +1077,9 @@ function showHelp() {
     <div class="keyline"><span>移动 / 攻击目标</span><kbd>右键 / 触屏选中后点空地</kbd></div>
     <div class="keyline"><span>攻击移动 / 巡逻 / 停止</span><kbd>A / P / S</kbd></div>
     <div class="keyline"><span>返场整备 / 卸载或起飞</span><kbd>R / U</kbd></div>
+    <div class="keyline"><span>单机战术暂停 / 执行路线</span><kbd>G</kbd></div>
+    <p>暂停时选部队，右键连续标点，或点移动、攻击后选落点。切换队伍可分头规划。箭头调整次序，取消将保留原指令。预估时间和余油按直线计算，未计绕路与交火。</p>
+    <p>点「队形」切换阵型或指定同层护卫领队。移动预览中，绿色圆点表示预计进入掩体，橙色叉号表示落点受阻。单选或悬停可查看兵种标识。</p>
     <div class="keyline"><span>选中所有作战单位</span><kbd>空格</kbd></div>
     <div class="keyline"><span>保存 / 选择编队</span><kbd>Ctrl+1~9 / 1~9</kbd></div>
     <div class="keyline"><span>平移 / 缩放</span><kbd>右键或中键拖动 / 滚轮</kbd></div>
@@ -1317,7 +1294,7 @@ function closeModal() {
     returnToMenu();
     return;
   }
-  if (state.game?.paused) { state.game.paused = false; $('#pause-btn').innerHTML = icon('pause'); refreshIcons(); }
+  if (state.game?.paused && !frontline.planning()) { state.game.paused = false; $('#pause-btn').innerHTML = icon('pause'); refreshIcons(); }
   gameAudio.setPaused(false);
 }
 
@@ -1330,7 +1307,7 @@ function beginPatrol() {
   toast('在战场上左键或右键指定巡逻终点；点“停止”结束');
 }
 
-function clearOrderButtons() { for (const id of ['move-btn', 'attack-btn', 'patrol-btn']) $(`#${id}`).classList.remove('active'); }
+function clearOrderButtons() { for (const id of ['move-btn', 'attack-btn', 'patrol-btn','joint-move-btn']) $(`#${id}`).classList.remove('active'); }
 
 function setupControls() {
   const canvas = $('#game-canvas');
@@ -1368,7 +1345,7 @@ function setupControls() {
       }
     }
     if (event.pointerType !== 'touch' && shouldPanMap({button:event.button,alt:event.altKey,shift:event.shiftKey,panMode:state.cameraPanMode,targeting:!!(g.placingBuilding||g.pendingAbility||g.orderMode)})) { state.panning = { ...p, start: p, button: event.button, alt: event.altKey, moved: false }; updatePanControl(); return; }
-    if (g.paused) return;
+    if (g.paused && !frontline.planning()) return;
     if (event.button === 0) { state.drag = { start: p, end: p, moved: false, additive: event.shiftKey }; }
   });
   canvas.addEventListener('pointermove', event => {
@@ -1419,13 +1396,13 @@ function setupControls() {
       state.touchLast = null;
     }
     if (state.panning) { const pan = state.panning; state.panning = null; updatePanControl(); if (panConsumesClick(pan)) return; }
-    if (g.paused) return;
+    if (g.paused && !frontline.planning()) return;
     if (event.button === 2) {
       const world = r.pickPoint(p.x, p.y);
       if (g.pendingAbility) { g.pendingAbility = false;g.pendingNuclear=false;g.pendingCruise=null; toast('已取消技能定位'); }
       else if (g.placingBuilding) { g.placingBuilding = false; toast('已退出部署，建筑仍保留在建造面板'); }
       else {
-        g.command(world.x, world.y, g.orderMode === 'attackMove', 0, event.shiftKey && !['patrol', 'rally'].includes(g.orderMode));
+        frontline.issue(world, event.shiftKey && !['patrol','rally','escort'].includes(g.orderMode));
         g.orderMode = null; clearOrderButtons();
       }
       updateUI(true); return;
@@ -1437,7 +1414,7 @@ function setupControls() {
     if (g.pendingBuilding && g.placingBuilding) { if (!g.placeBuilding(0, g.pendingBuilding, world.x, world.y)) toast('此处无法部署，请靠近己方建筑并避开障碍', true); updateUI(true); }
     else if (g.pendingAbility) { const cruise=g.pendingCruise; const accepted=cruise?g.launchCruiseAt(cruise,world.x,world.y):g.pendingNuclear?g.launchNuclear(world.x,world.y):g.castAbility(world.x,world.y); if(!accepted)toast(cruise?'请选择射程220–900内已侦察的敌方地面目标':'技能未就绪，或目标区域尚未侦察',true);else if(cruise||g.pendingNuclear){g.pendingAbility=false;g.pendingNuclear=false;g.pendingCruise=null;} updateUI(true); }
     else if (g.orderMode === 'rally') { g.command(world.x, world.y); g.orderMode = null; }
-    else if (['attackMove', 'move', 'patrol','jointMove'].includes(g.orderMode)) { g.command(world.x, world.y, g.orderMode === 'attackMove', 0, event.shiftKey && g.orderMode !== 'patrol'); clearOrderButtons(); }
+    else if (['attackMove','move','patrol','jointMove','escort'].includes(g.orderMode)) { frontline.issue(world,event.shiftKey && !['patrol','escort'].includes(g.orderMode)); clearOrderButtons(); }
     else if (state.drag?.moved) r.selectScreenBox(state.drag.start, p, state.drag.additive);
     else {
       state.dismissedInspectorId = null;
@@ -1447,7 +1424,7 @@ function setupControls() {
         return unit?.kind==='unit'&&unit.owner===0&&!unit.reinforcement&&!unit.embarkedIn&&unit.hp>0;
       })) {
         const point=r.pickPoint(p.x,p.y);
-        g.command(point.x,point.y);
+        frontline.issue(point);
         state.drag=null;r.dragBox=null;
         updateUI(true);return;
       }
@@ -1460,7 +1437,7 @@ function setupControls() {
   });
   canvas.addEventListener('dblclick', event => {
     const g = state.game, click = state.lastSelectionClick;
-    if (!g?.running || g.paused || state.cameraPanMode || event.altKey || !click || click.previousId !== click.id) return;
+    if (!g?.running || (g.paused && !frontline.planning()) || state.cameraPanMode || event.altKey || !click || click.previousId !== click.id) return;
     state.renderer.selectSameType(g.getEntity(click.id), event.shiftKey);
     state.lastSelectionClick = null;
     event.preventDefault();
@@ -1486,6 +1463,11 @@ function setupControls() {
     if (event.key === 'Escape' && (document.fullscreenElement || document.webkitFullscreenElement || isDesktop() && $('#fullscreen-btn').getAttribute('aria-pressed') === 'true')) { event.preventDefault(); toggleFullscreen(); return; }
     const g = state.game; if (!g || $('#start-screen').style.display !== 'none') return;
     const key = event.key.toLowerCase();
+    if (key==='g' && !event.repeat && !g.online && $('#modal').classList.contains('hidden')) {
+      event.preventDefault();frontline.toggle();return;
+    }
+    if (frontline.planning() && key==='escape' && !g.orderMode) {frontline.toggle(false);return;}
+    if (frontline.planning() && ['p','s','u','r','v'].includes(key)) return;
     if (key === 'f' && !event.repeat) { event.preventDefault(); toggleFullscreen(); return; }
     if (key === 'b' && !event.repeat) { event.preventDefault(); setSidebarCollapsed(!state.sidebarCollapsed); return; }
     if (key === 'f8' && !event.repeat && g.running && $('#modal').classList.contains('hidden')) {
@@ -1496,7 +1478,7 @@ function setupControls() {
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', ' '].includes(key)) event.preventDefault();
     if (key.startsWith('arrow')) state.keys.add(key);
     if (key === 'escape') { if(g.pendingAbility){g.pendingAbility=false;g.pendingNuclear=false;g.pendingCruise=null;updateUI(true);}else if (g.placingBuilding) { g.placingBuilding = false; updateUI(true); } else if (g.orderMode) { g.orderMode = null; clearOrderButtons(); } else if (!$('#modal').classList.contains('hidden')) closeModal(); else if (state.renderer.field) { state.renderer.endField();updateFieldPanel(); } else if (state.cameraPanMode) { state.cameraPanMode = false; updatePanControl(); } else showPause(); return; }
-    if (!g.running || g.paused || !$('#modal').classList.contains('hidden')) return;
+    if (!g.running || (g.paused && !frontline.planning()) || !$('#modal').classList.contains('hidden')) return;
     if(g.isControlLocked(0)&&['a','p','s','u','r'].includes(key))return;
     if (key >= '1' && key <= '9') {
       if (event.ctrlKey || event.metaKey) { event.preventDefault(); state.groups[key] = [...g.selected]; toast(`编队 ${key} 已保存`); }
@@ -1757,7 +1739,11 @@ const onlineClient=new OnlineClient({
   onIdentity:name=>playerTelemetry.identify(name),
   refreshIcons, prepare:()=>prepareRenderer(),onNotice:toast,
   onAck:action=>{const voice={build:'construction',train:'queued',place:'deployed',stop:'stopOrder',move:'moveOrder',cyber:'cyberLaunch',satellite:'ability'}[action];if(state.game?.online&&voice)gameAudio.say(voice);},
-  config:()=>({mapId:$('#map-select').value,victoryMode:state.victoryMode,faction:state.faction,nuclearEnabled:supportsNuclearMap($('#map-select').value)&&$('#nuclear-enabled').checked}),
+  config:()=>{
+    const selected = $('#map-select').value, mapId = onlineMap(selected);
+    return {mapId, victoryMode:state.victoryMode, faction:state.faction,
+      nuclearEnabled:mapId === selected && supportsNuclearMap(mapId) && $('#nuclear-enabled').checked};
+  },
   onBattle:async payload=>{
     if(state.game?.online&&state.game.battleId===payload.config.battleId){state.game.apply(payload);return;}
     await startGame(null,payload);
@@ -1768,11 +1754,14 @@ const onlineClient=new OnlineClient({
   onInterrupted:()=>{if(state.game?.online){state.game.running=false;showModal('战局已取消','<p>服务器维护或房间已过期，本局未记录胜负。</p>','<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button>');}}
 });
 drawFactionPicker();
-$('#map-select').innerHTML = Object.entries(MAPS).sort(([a],[b])=>Number(b==='snowtosea')-Number(a==='snowtosea')).filter(([,map])=>!map.missionOnly&&(!candidateMode||map.maxPlayers===6&&!map.singleplayerOnly)).map(([id, map]) => `<option value="${id}">${map.name} · ${map.sector}</option>`).join('');
+const deploymentIds = candidateMode ? ['sixfront'] : [...MAIN_MAPS, 'commanderTrial'];
+$('#map-select').innerHTML = deploymentIds.map(id => `<option value="${id}">${MAPS[id].name} · ${MAPS[id].sector}</option>`).join('');
 $('#map-select').value = state.mapId;
 const updateMapRules=()=>{
   $('#skirmish-rules').hidden=candidateMode||MAPS[$('#map-select').value]?.maxPlayers!==6;
   const mapId=$('#map-select').value,objective=MAPS[mapId]?.islandObjective,enabled=supportsNuclearMap(mapId);
+  $('#online-map-note').textContent = candidateMode ? '六方实验战区 · 六域会战' :
+    `好友双人房使用${MAPS[onlineMap(mapId)].name}${mapId!==onlineMap(mapId)?'（当前地图限单机）':''}。六人房可从官网六方实验入口进入。`;
   $('#nuclear-option').hidden=!enabled;
   if(!enabled) $('#nuclear-enabled').checked=false;
   for(const button of document.querySelectorAll('[data-victory]')){

@@ -29,9 +29,9 @@ test('联网与结束状态不推进教学',()=>{
  const p=createTutorial(fake);updateTutorial(p,fake);assert(p.done.every(x=>!x));fake.online=false;fake.running=false;updateTutorial(p,fake);assert(p.done.every(x=>!x));
 });
 
-test('多方、进阶和海战按入口展示，先锋试炼只从成长入口选择',()=>{
+test('纵深、月表和海战按入口展示，先锋试炼只从成长入口选择',()=>{
  const ids=Object.keys(MAPS);
- for(const [map,category] of [['frontier','advanced'],['sixfront','skirmish'],['ocean','sea'],['valleyTraining','beginner']]){
+ for(const [map,category] of [['strategic','strategy'],['meridian','future'],['caiStrait','sea'],['valleyTraining','beginner']]){
    assert(discoverMaps(ids,category).includes(map));
    assert.ok(mapBrief(map).tip);
  }

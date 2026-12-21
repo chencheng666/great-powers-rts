@@ -40,6 +40,8 @@ export function snowToSeaMap() {
       {name:'河口港岛',points:[[3700,4890],[3920,4720],[4210,4800],[4370,5080],[4110,5300],[3790,5220]]},
       {name:'海湾礁岛',points:[[4950,5260],[5110,5130],[5350,5220],[5400,5470],[5100,5530]]}
     ],barriers:mountains,noBuild:[...mountains,...bridges],mountains,bridges,harbors,
+    // 起航点与港口进场线分开，避开雪松桥下的遮挡和对岸巡逻艇的开局索敌范围。
+    patrolStarts:{0:{x:riverBanks(1670).west+140,y:1670},2:{x:riverBanks(840).east-140,y:840}},
     dockZones:harbors.map((p,owner)=>({...rect(p.x-70,p.y-80,p.x+70,p.y+80),owner})),
     beaches:[rect(2500,4470,2920,4870),rect(5630,4340,6100,4780),rect(3610,4850,3880,5220),rect(4170,4800,4450,5180)],
     landingApproaches:[{x:2800,y:4770},{x:2800,y:4770},{x:5900,y:4610},{x:5900,y:4610},{x:3610,y:5000},{x:3610,y:5000}],

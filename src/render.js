@@ -7,7 +7,7 @@ import { createCaiPiers } from './cai-pier-view.js';
 import { createGameRenderer } from './webgl-device.js';
 import { fuelProfile, fuelStatus, FUEL } from './fuel-rules.js';
 import { frontlineEnabled } from './frontline-rules.js';
-import { TreeContactGrid, trailSamples } from './terrain-contact.js';
+import { TreeContactGrid, trailSamples, groundContact, gradeResourceSites } from './terrain-contact.js';
 import { createFrontlinePiers, createDeliveryCanopy } from './frontline-presentation.js';
 import { cargoOverRidge, snowSurface, snowEnvironment, snowElevation, snowBridge, riverBanks } from './snow-to-sea.js';
 import { carrierDeckPose } from './carrier-deck.js';
@@ -15,8 +15,8 @@ import { carrierSlots } from './carrier-operations.js';
 import { createCarrierParkedAircraft } from './carrier-deck-aircraft.js';
 import { ensureBattleCanvas } from './battle-canvas.js';
 import { healthBarPresentation, healthBarBudget } from './health-bar-presentation.js';
-import { readPresentation, groundPresentationFactor, selectionTolerance, nearestScreenSelection, personnelRoleMark } from './unit-presentation.js';
-import { drawPersonnelBadge } from './personnel-identity.js';
+import { readPresentation, groundPresentationFactor, selectionTolerance, nearestScreenSelection } from './unit-presentation.js';
+import { drawPersonnelIcon, personnelIconWidth } from './personnel-identity.js';
 import { weaponMountYaw } from './radar-models.js';
 import { WakeSurface, queueShip } from './wake-surface.js';
 import { AIRCRAFT_LENGTHS, airframeScale, flightScaleFactor, unitModelScale, presentationRadius, aircraftCruiseHeight, aircraftGroundFactor, CARRIER_DECK_HEIGHT, CARRIER_MODEL_LENGTH } from './model-scale.js';
@@ -49,6 +49,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
+import { coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
 import { formaScenery } from './forma-world.js';
 import { onMapRoad, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
@@ -65,7 +66,7 @@ import { battleElevation, battleAzimuth, groundPan, groundExtents } from './batt
 import { damagePresentation, damagedMaterial, structuralDamage, confirmedShipLoss, sinkingPose } from './damage-presentation.js';
 import { submarinePose, animateLandingCraft, landingCargoLayout, landingDetailPlan } from './naval-presentation.js';
 import { animateFacility, drawRepairBadge } from './facility-motion.js';
-import { animateStride, unitAnimation, weaponElevation } from './unit-animation.js';
+import { animateStride, sampleFooting, updatePersonnelPosture, unitAnimation, weaponElevation } from './unit-animation.js';
 import { animateStrategicEquipment } from './deterrence-models.js';
 import { isLifeline, FREIGHT_LANES, freightLanePoints } from './maritime-logistics.js';
 import { FREIGHT_TYPES } from './logistics-economy.js';
@@ -189,6 +190,7 @@ export class Renderer {
       texture.colorSpace = THREE.SRGBColorSpace; this.track(texture);
       this[kind + 'Texture'] = texture; this.openVfxReady[kind] = true;
     }, undefined, () => { /* 社区贴图载入失败时继续使用程序粒子。 */ });
+    this.sampleGround = (x, z) => groundContact(this.terrainMesh.geometry, this.bridgeDecks, x, z);
     this.createTerrain(); this.createFoundationDecals(); this.createBridges(); this.createEnvironment(); this.createFutureStructures(); this.createSites(); this.createFog(); this.createOverlays();
     this.createTracks(); this.createCombatAtmosphere();
     this.smokeField=new VolumetricSmoke(this.scene,{capacity:this.mobileBudget?140:320});
@@ -342,6 +344,7 @@ export class Renderer {
     for (let i = 0; i < positions.count; i++) {
       positions.setY(i, terrainHeight(this.game, positions.getX(i), positions.getZ(i)));
     }
+    this.gradedSite = gradeResourceSites(geometry, this.game.resourceSites);
     geometry.computeVertexNormals();
     const groundColors = [];
     const normals = geometry.attributes.normal;
@@ -543,6 +546,7 @@ export class Renderer {
   }
 
   elevation(x, z) {
+    if (this.terrainMesh && this.gradedSite?.(x, z)) return this.sampleGround(x, z) + 1;
     if(this.game.map.snowToSea)return snowElevation(this.game.map,x,z);
     if (!this.game.map.bridges.length) return terrainHeight(this.game, x, z) + 1;
     const west = this.game.map.water ? this.game.map.water.x1 - 38 : 1010, east = this.game.map.water ? this.game.map.water.x2 + 38 : 1230;
@@ -629,7 +633,9 @@ export class Renderer {
   }
 
   createMapProps() {
-    const points = mapSceneryPoints(this.game, (x, y) => this.elevation(x, y));
+    const ground = this.sampleGround;
+    const points = mapSceneryPoints(this.game, ground);
+    points.push(...coverPlacements(this.game, ground, points));
     const dummy = new THREE.Object3D();
     const groups = new Map();
     for (const point of points) {
@@ -638,14 +644,14 @@ export class Renderer {
     }
     for (const [name, transforms] of groups) {
       const data = SCENERY_MESHES[name];
-      const authored = formaScenery(name);
+      const authored = name === 'sandbags' ? sandbagGeometry() : formaScenery(name);
       const geometry = this.track(authored || new THREE.BufferGeometry());
       if (!authored) {
         geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));
         geometry.setIndex(data.indices);
         geometry.computeVertexNormals();
       }
-      const material = this.track(new THREE.MeshStandardMaterial({
+      const material = this.track(name === 'sandbags' ? sandbagMaterial() : new THREE.MeshStandardMaterial({
         color: authored ? 0xffffff : data.color, vertexColors: !!authored,
         roughness: .9, flatShading: true, side: THREE.DoubleSide
       }));
@@ -655,8 +661,8 @@ export class Renderer {
       mesh.receiveShadow = true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       transforms.forEach((point, i) => {
-        dummy.position.set(point.x, this.elevation(point.x, point.z), point.z);
-        dummy.rotation.y = point.angle;
+        dummy.position.set(point.x, point.heightOffset ?? this.sampleGround(point.x, point.z), point.z);
+        dummy.rotation.set(0, point.angle, point.pitch || 0);
         dummy.scale.setScalar(point.scale);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
@@ -807,7 +813,14 @@ export class Renderer {
       model.userData.entity = site; model.position.set(site.x, this.elevation(site.x, site.y), site.y); this.scene.add(model); this.sites.push({ entity: site, model, owner: null, sprite });
     }
     this.ores = this.game.ore.map(ore => { const model = createModel(`ore_${ore.kind}`); model.scale.setScalar(22); model.position.set(ore.x, 1, ore.y); this.scene.add(model); return { ore, model }; });
-    for(const site of this.game.resourceSites||[]){const model=createModel(`resource_${site.type}`);model.scale.setScalar(10);model.position.set(site.x,this.elevation(site.x,site.y),site.y);model.userData.entity=site;this.scene.add(model);this.sites.push({entity:site,model,owner:null,sprite:null});}
+    for (const site of this.game.resourceSites || []) {
+      const model = createModel(`resource_${site.type}`);
+      model.scale.setScalar(10);
+      model.position.set(site.x, this.sampleGround(site.x, site.y) - .42, site.y);
+      model.userData.entity = site;
+      this.scene.add(model);
+      this.sites.push({ entity: site, model, owner: null, sprite: null });
+    }
   }
 
   updateSiteOwners() {
@@ -881,7 +894,7 @@ export class Renderer {
         layer.visibility[index] = Number(known);
         dirty = true;
         if (foliage) this.placeFoliage(dummy, point, foliage, angle, known);
-        else { dummy.position.set(point.x, point.heightOffset ?? this.elevation(point.x, point.z), point.z); dummy.rotation.set(0, point.angle, 0); dummy.scale.set(known ? point.scale : 0, known ? point.verticalScale || point.scale : 0, known ? point.scale : 0); }
+        else { dummy.position.set(point.x, point.heightOffset ?? this.sampleGround(point.x, point.z), point.z); dummy.rotation.set(0, point.angle, point.pitch || 0); dummy.scale.set(known ? point.scale : 0, known ? point.verticalScale || point.scale : 0, known ? point.scale : 0); }
         dummy.updateMatrix(); mesh.setMatrixAt(index, dummy.matrix);
       });
       if (dirty) mesh.instanceMatrix.needsUpdate = true;
@@ -1021,7 +1034,9 @@ export class Renderer {
     }
     this.viewCamera.updateProjectionMatrix(); this.viewCamera.updateMatrixWorld();
     if (this.sun) {
-      const radius = Math.max(700, halfWidth * 1.3, halfHeight / Math.sin(this.cameraElevation) * 1.3);
+      const radius = this.field && UNITS[subject?.type]?.tags.includes('infantry') ? 280 :
+        Math.max(700, halfWidth * 1.3, halfHeight / Math.sin(this.cameraElevation) * 1.3);
+      this.sun.shadow.bias = radius === 280 ? -.000035 : -.0001;
       const snappedX = Math.round(this.center.x / 4) * 4, snappedY = Math.round(this.center.y / 4) * 4;
       this.sun.position.set(snappedX - 1750, 1850, snappedY - 1050); this.sun.target.position.set(snappedX, 0, snappedY);
       Object.assign(this.sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius }); this.sun.shadow.camera.updateProjectionMatrix();
@@ -1396,7 +1411,13 @@ export class Renderer {
       if (entity.kind === 'building') this.updateFoundation(entity, visible);
       const damage = damagePresentation(entity); this.setDamageStage(entry, damage.stage);
       const moving = Math.hypot(entity.x - entry.lastX, entity.y - entry.lastY) > .05;
-      const ground = this.elevation(entity.x, entity.y);
+      // 位置相同的单位复用地形高度，动画、标记、阴影共用本帧的地面基准。
+      if (entry.groundX !== entity.x || entry.groundY !== entity.y) {
+        entry.groundX = entity.x; entry.groundY = entity.y;
+        const onLand = entity.kind === 'unit' && !UNITS[entity.type].tags.some(tag => tag === 'air' || tag === 'ship');
+        entry.groundHeight = onLand ? this.sampleGround(entity.x, entity.y) : this.elevation(entity.x, entity.y);
+      }
+      const ground = entry.groundHeight;
       let height = ground, deckHeight;
       if (entity.kind === 'unit') {
         const tags = UNITS[entity.type].tags;
@@ -1414,13 +1435,15 @@ export class Renderer {
           const airborne = aimTarget && !this.game.aircraftGrounded(aimTarget) && !aimTarget.embarkedIn;
           const targetAltitude = aircraftCruiseHeight(aimTarget?.type || shotAim?.targetType, targetTags, this.game.map.future);
           const targetHeight = aimTarget ? this.elevation(aimTarget.x, aimTarget.y) + (airborne && targetTags.includes('air') ? targetAltitude : 3) : height;
-          const aimPitch = aimTarget && this.game.canSeeEntity(0, aimTarget)
+          const visibleTarget = aimTarget && this.game.canSeeEntity(0, aimTarget);
+          animation.aiming = !!(visibleTarget || shotAim);
+          const aimPitch = visibleTarget
             ? weaponElevation(Math.hypot(aimTarget.x - entity.x, aimTarget.y - entity.y), targetHeight - height)
             : shotAim ? weaponElevation(Math.hypot(shotAim.toX - entity.x, shotAim.toY - entity.y), targetTags.includes('air') ? targetAltitude : 0) : 0;
           animation.aimPitch += (aimPitch - animation.aimPitch) * (1 - Math.exp(-dt * 9));
         }
-        if (entry.model.userData.tandemRotors) height = this.game.aircraftGrounded(entity) ? this.elevation(entity.x,entity.y)+4 : cruiseHeight+Math.sin(this.game.time*2+entity.id);
-        else if (tags.includes('jet')) height = this.game.aircraftGrounded(entity) ? this.elevation(entity.x, entity.y) + 4 : cruiseHeight * (entity.deployment ? Math.min(1, (this.game.time - entity.deployment.start) / 2.6) : 1) + Math.sin(now * .001 + entity.id) * 2;
+        if (entry.model.userData.tandemRotors) height = this.game.aircraftGrounded(entity) ? ground+4 : cruiseHeight+Math.sin(this.game.time*2+entity.id);
+        else if (tags.includes('jet')) height = this.game.aircraftGrounded(entity) ? ground + 4 : cruiseHeight * (entity.deployment ? Math.min(1, (this.game.time - entity.deployment.start) / 2.6) : 1) + Math.sin(now * .001 + entity.id) * 2;
         if (tags.includes('deck') && (entity.deckApproach || entity.deployment)) {
           const carrierId = entity.deckApproach?.carrierId ?? entity.deployment?.buildingId;
           if (this.game.getEntity(carrierId)?.type === 'carrier') {
@@ -1434,10 +1457,10 @@ export class Renderer {
           height = base + (cruiseHeight - base) * remaining;
         }
         if (entity.embarkedIn) height = deckHeight ?? 15;
-        else if (tags.includes('drone')) height = this.game.aircraftGrounded(entity) ? this.elevation(entity.x, entity.y) + 4 : cruiseHeight + Math.sin(this.game.time * 3 + entity.id) * 1.5;
-        else if (tags.includes('rotorcraft')) height = this.game.aircraftGrounded(entity) ? this.elevation(entity.x,entity.y)+4 : cruiseHeight+Math.sin(this.game.time*2+entity.id);
-        if (entity.type === 'airlift' && !moving && this.game.transportGrounded(entity)) height = this.elevation(entity.x, entity.y) + 6;
-        if (!this.game.map.future && AIRCRAFT_LENGTHS[entity.type] && !entity.embarkedIn && (this.game.aircraftGrounded(entity) || entity.type === 'airlift' && !moving && this.game.transportGrounded(entity))) height = aircraftGroundHeight(this.game, entity, entry, this.elevation(entity.x, entity.y));
+        else if (tags.includes('drone')) height = this.game.aircraftGrounded(entity) ? ground + 4 : cruiseHeight + Math.sin(this.game.time * 3 + entity.id) * 1.5;
+        else if (tags.includes('rotorcraft')) height = this.game.aircraftGrounded(entity) ? ground+4 : cruiseHeight+Math.sin(this.game.time*2+entity.id);
+        if (entity.type === 'airlift' && !moving && this.game.transportGrounded(entity)) height = ground + 6;
+        if (!this.game.map.future && AIRCRAFT_LENGTHS[entity.type] && !entity.embarkedIn && (this.game.aircraftGrounded(entity) || entity.type === 'airlift' && !moving && this.game.transportGrounded(entity))) height = aircraftGroundHeight(this.game, entity, entry, ground);
         else if (tags.includes('ship')) {
           const wave=oceanWavePose(entity.x,entity.y,this.game.time,Math.max(0,-coastDistance(this.game.map,entity.x,entity.y)));
           height=2+wave.height;if(!tags.includes('submerged')){entry.model.rotation.x=wave.roll*.65;entry.model.rotation.z=wave.pitch*.65;}
@@ -1458,7 +1481,7 @@ export class Renderer {
         entry.heading += turn * (1 - Math.exp(-dt * (tags.includes('infantry') ? 18 : 9)));
         entry.model.rotation.y = -entry.heading;
         if (!tags.some(t => ['air', 'ship', 'infantry'].includes(t))) {
-          const pose=vehicleSuspension(entry,{x:entity.x,z:entity.y,heading:entry.heading,speed:animation.speed,dt,ground:(x,z)=>this.elevation(x,z)});
+          const pose=vehicleSuspension(entry,{x:entity.x,z:entity.y,heading:entry.heading,speed:animation.speed,dt,ground:this.sampleGround,centerHeight:ground});
           entry.pitch=pose.pitch;entry.model.rotation.z=pose.pitch;entry.model.rotation.x=pose.roll;height+=pose.lift;
         }
         if (!this.game.map.future && tags.includes('rotorcraft') && !tags.includes('jet')) {
@@ -1467,7 +1490,7 @@ export class Renderer {
           height = entry.flightHeight;
         }
         if (tags.includes('jet')) {
-          const flightPose = entry.model.userData.tandemRotors ? null : fixedWingHeight(this.game, entity, entry, this.elevation(entity.x, entity.y), cruiseHeight, deckHeight);
+          const flightPose = entry.model.userData.tandemRotors ? null : fixedWingHeight(this.game, entity, entry, ground, cruiseHeight, deckHeight);
           if (flightPose) {
             height = flightPose.height;
             entry.pitch += (flightPose.pitch - entry.pitch) * (1 - Math.exp(-dt * 5)); entry.model.rotation.z = entry.pitch;
@@ -1492,11 +1515,8 @@ export class Renderer {
         if (entry.barrel) animateIdleGun(entry, animation, dt);
         if (entry.upperBody) {
           entry.upperBody.rotation.y = clamp(Math.atan2(Math.sin(entry.heading - animation.turret), Math.cos(entry.heading - animation.turret)), -1.1, 1.1);
-          entry.upperBody.rotation.z = animation.aimPitch - .018 * (animation.recoil || 0);
-        }
-        if (entry.weaponPose && entity.type === 'rifle') {
-          entry.weaponPose.position.x = -.028 * (animation.recoil || 0);
-          entry.weaponPose.rotation.z = Math.sin(this.game.time * 2.2 + entity.id) * .008 * (1 - animation.speed);
+          updatePersonnelPosture(entry, animation, entity, this.game, dt, animation.aiming);
+          sampleFooting(entry, this.sampleGround, detail.near.has(entity.id) || this.field?.id === entity.id);
         }
         const detailedTracks=detail.tracks&&framed.has(entity.id);
         for (const track of entry.tracks) track.visible = detailedTracks;
@@ -1516,7 +1536,7 @@ export class Renderer {
         }
       } else if (entity.type === 'dock') entry.model.rotation.y = frontlineEnabled(this.game)?-this.game.frontlineHarborAngle(entity):-(islandHarbor(this.game.map,entity)?.angle ?? (entity.x > this.world.width / 2 ? Math.PI : 0));
       else if (entity.type === 'turret') entry.model.rotation.y = -entity.angle;
-      if (entity.kind==='unit') animatePriorityAircraft(entry,entity,this.game,dt,height-this.elevation(entity.x,entity.y));
+      if (entity.kind==='unit') animatePriorityAircraft(entry,entity,this.game,dt,height-ground);
       if(entity.type==='containerShip') {
         entry.cargoLoad??=entry.model.getObjectByName('cargo_load');
         if(entry.cargoLoad)entry.cargoLoad.visible=(entity.freight?.value??900)>0;
@@ -1555,7 +1575,7 @@ export class Renderer {
       }else if(entry.deliveryCanopy){this.scene.remove(entry.deliveryCanopy);entry.deliveryCanopy=null;}
       entry.model.position.set(entity.x, height, entity.y);
       if (entry.airShadow) {
-        const ground = this.elevation(entity.x, entity.y), rotor = UNITS[entity.type].tags.includes('rotorcraft') || entry.model.userData.tandemRotors;
+        const rotor = UNITS[entity.type].tags.includes('rotorcraft') || entry.model.userData.tandemRotors;
         const opacity = aircraftShadowOpacity(height - ground, rotor);
         entry.airShadow.visible = visible && !entity.embarkedIn && opacity > .005;
         entry.airShadow.material.opacity = opacity; entry.airShadow.position.set(entity.x, Math.max(2.2, airfieldSurfaceHeight(this.game, entity, ground) + .3), entity.y);
@@ -1563,7 +1583,7 @@ export class Renderer {
       }
       const submerged = entity.type === 'submarine' && entry.submergedMaterials?.[0]?.mesh.material === entry.submergedMaterials?.[0]?.hidden;
       entry.identity.visible = identityVisible(entity, visible, submerged);
-      entry.identity.position.set(entity.x, entry.hull ? 2 : this.elevation(entity.x, entity.y) + 1.4, entity.y);
+      entry.identity.position.set(entity.x, entry.hull ? 2 : ground + 1.4, entity.y);
       if (entity.type === 'carrier') {
         const parked = entity.passengers.map(id => this.game.getEntity(id)).filter(p => p?.hp > 0);
         const display=entity.deckAircraft||parked,slots=carrierSlots(this.game.carrierAircraft(entity));
@@ -1643,7 +1663,7 @@ export class Renderer {
           exhaust.scale.x = exhaust.userData.nozzleRadius * 3 * exhaustState.length;
         }
       }
-      entry.ring.visible = visible && (this.game.selected.includes(entity.id) || entity.owner !== 0 && (this.hoveredId === entity.id || targeted.has(entity.id))); entry.ring.position.set(entity.x, this.elevation(entity.x, entity.y) + .65, entity.y);
+      entry.ring.visible = visible && (this.game.selected.includes(entity.id) || entity.owner !== 0 && (this.hoveredId === entity.id || targeted.has(entity.id))); entry.ring.position.set(entity.x, ground + .65, entity.y);
       if (UNITS[entity.type]?.tags.includes('ship')) entry.ring.position.y = 3;
       const radius = entity.kind === 'building' ? entity.size * .65 : this.game.map.future ? unitRadius(entity) + 4 : presentationRadius(entity.type, unitRadius(entity) + 4); entry.ring.scale.set(radius * groundFactor, 1, radius * groundFactor);
     }
@@ -1918,7 +1938,6 @@ export class Renderer {
     if(this.terrainMesh?.material.userData.landscapeUniforms?.geoTime)this.terrainMesh.material.userData.landscapeUniforms.geoTime.value=this.game.time;
     const ctx = this.overlay; ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
     this.bridgeShips = bridgeShipMarkers(this);
-    if (!this.field?.chase) this.drawPersonnelMarkers();
     if(this.game.map.snowToSea){
       const weather=snowEnvironment(this.game.map,this.center.x,this.center.y,this.game.time),snow=weather.snowfall>.12;
       ctx.save();ctx.strokeStyle=snow?'#e7f3f55c':'#bad4e02c';ctx.fillStyle='#edf5f680';ctx.lineWidth=1;
@@ -1965,14 +1984,15 @@ export class Renderer {
       const infantry = entity.kind === 'unit' && UNITS[entity.type].tags.includes('infantry'), robot = entity.kind === 'unit' && isLunarRobot(this.game.map, entity.type), ammo = robot ? 10 : UNITS[entity.type]?.ammo;
       const presentation = healthBarPresentation(entity, { infantry, ship: UNITS[entity.type]?.tags.includes('ship'), selected: isSelected, hovered, selectedCount: selected.size, recentlyHit: this.game.time - (entity.lastDamageAt ?? -100) < 2 });
       const numeric = presentation.numeric;
-      const label = `${entity.owner !== 0 ? '敌 ' : ''}${Math.ceil(entity.hp)}/${Math.ceil(entity.maxHp)}`;
+      const label = `${entity.owner === 0 ? '' : this.game.isAlly?.(0, entity.owner) ? '友 ' : '敌 '}${Math.ceil(entity.hp)}/${Math.ceil(entity.maxHp)}`;
       const stance = entity.owner === 0 && isSelected && supportsCombatStance(entity) ? combatStance(entity) : 'free';
       const status = presentation.detailed ? fuelStatus(this.game,entity) || carrierLabel || (entity.stunUntil > this.game.time ? '瘫痪' : entity.ewSuppressedUntil > this.game.time ? '防空受压制' : entity.jammedUntil > this.game.time ? '干扰' : robot && entity.battery <= 0 ? '电量耗尽' : entity.reinforcement ? entity.reinforcement.phase==='inbound'?'增援在途':'撤出战区' : entity.freight ? entity.freight.phase === 'unloading' ? '物资交付' : entity.freight.phase === 'outbound' ? '空载返航' : '补给运输' : entity.order?.type === 'patrol' ? '巡逻' : entity.order?.type === 'rearm' || entity.order?.type === 'restock' ? robot ? '充电整备' : UNITS[entity.type]?.tags.includes('ship') ? '返港整备' : '补给' : stance !== 'free' ? COMBAT_STANCES[stance].name : '') : '';
       ctx.font = '500 10px "Noto Sans SC",sans-serif';
+      const iconWidth = personnelIconWidth(entity.type, numeric, this.game.map.future);
       const shownAmmo = presentation.detailed ? ammo : 0;
       const shownFuel = presentation.detailed && entity.owner===0 && !!fuelProfile(this.game,entity);
-      const width = Math.max(presentation.width, shownFuel?80:0, numeric ? Math.ceil(ctx.measureText(label).width) + 8 : 0, status ? Math.ceil(ctx.measureText(status).width) + 8 : 0);
-      bars.push({ id: entity.id, entity, ratio, echo: entry.healthEcho, selected: isSelected, numeric, label, status, fuel:shownFuel?entity.fuel:null, ammo: shownAmmo, trackHeight: presentation.trackHeight, maxOffset: presentation.maxOffset, charge: robot ? entity.battery / 10 : entity.ammo, anchorX: screen.x, anchorY: screen.y, width, height: presentation.trackHeight + 2 + (numeric ? 12 : 0) + (shownFuel ? 10 : 0) + (shownAmmo ? shownFuel?10:5 : 0) + (status ? 12 : 0), priority: presentation.priority });
+      const width = Math.max(presentation.width, shownFuel?80:0, numeric ? Math.ceil(ctx.measureText(label).width) + 8 + iconWidth : 0, status ? Math.ceil(ctx.measureText(status).width) + 8 : 0);
+      bars.push({ id: entity.id, entity, ratio, echo: entry.healthEcho, selected: isSelected, numeric, label, iconWidth, status, fuel:shownFuel?entity.fuel:null, ammo: shownAmmo, trackHeight: presentation.trackHeight, maxOffset: presentation.maxOffset, charge: robot ? entity.battery / 10 : entity.ammo, anchorX: screen.x, anchorY: screen.y, width, height: presentation.trackHeight + 2 + (numeric ? 12 : 0) + (shownFuel ? 10 : 0) + (shownAmmo ? shownFuel?10:5 : 0) + (status ? 12 : 0), priority: presentation.priority });
     }
     const repairs = this.game.ownedBuildings(0).filter(b => b.repairing && b.hp < b.maxHp).map(building => {
       const point = this.entityAnchor(building);
@@ -1986,7 +2006,13 @@ export class Renderer {
       if (bar.priority >= 5 && (Math.abs(x + width / 2 - bar.anchorX) > 12 || Math.abs(y + bar.height - bar.anchorY) > 12)) {
         ctx.strokeStyle = style.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x + width / 2, y + bar.height); ctx.lineTo(bar.anchorX, bar.anchorY + 4); ctx.stroke();
       }
-      if (numeric) { ctx.font = '500 10px "Noto Sans SC",sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#0b1218'; ctx.strokeText(bar.label, x + width / 2, y + 9); ctx.fillStyle = style.frame; ctx.fillText(bar.label, x + width / 2, y + 9); }
+      if (numeric) {
+        if (bar.iconWidth) drawPersonnelIcon(ctx, x + 8, y + 5, entity.type);
+        const labelX = x + (width + bar.iconWidth) / 2;
+        ctx.font = '500 10px "Noto Sans SC",sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3;
+        ctx.strokeStyle = '#0b1218'; ctx.strokeText(bar.label, labelX, y + 9);
+        ctx.fillStyle = style.frame; ctx.fillText(bar.label, labelX, y + 9);
+      }
       const track = bar.trackHeight, inner = width - 4;
       ctx.fillStyle = '#081116ed'; ctx.fillRect(x, top, width, track);
       ctx.strokeStyle = style.warning ? '#f3c66e' : style.frame; ctx.lineWidth = 1; ctx.strokeRect(x + .5, top + .5, width - 1, track - 1);
@@ -2182,35 +2208,6 @@ export class Renderer {
     if (restorePhoto) readPhoto(this, restorePhoto);
     this.drawOverlay();
     if (now - this.lastMinimap >= 180) { this.drawMinimap(); this.lastMinimap = now; }
-  }
-
-  drawPersonnelMarkers() {
-    if (this.game.map.future) return;
-    const ctx = this.overlay, markerCells = new Set(), dense = (this.framedUnits?.size || 0) > 80;
-    // 小识别符随已知单位绘制，人物登载或被战争迷雾隐藏时也必须消失。
-    for (const entry of this.entities.values()) {
-      const entity = entry.entity;
-      if (!UNITS[entity.type]?.tags.includes('infantry') || !identityVisible(entity, entry.model.visible)) continue;
-      const point = this.worldToScreen(entity.x, entity.y, entry.model.position.y + (entry.displayTopHeight ?? entry.topHeight) + 2);
-      if (point.x < 0 || point.y < 0 || point.x > this.viewport.width || point.y > this.viewport.height) continue;
-      if (this.presentation === 'readable' && (this.camera.zoom < 1.5 || this.game.selected.includes(entity.id))) {
-        // 密集编队隐藏普通步兵文字；工程师、侦察员每个屏幕小格最多一个标记。
-        const focused = this.hoveredId === entity.id || this.game.selected.length === 1 && this.game.selected[0] === entity.id;
-        const cell = `${Math.floor(point.x / 28)}:${Math.floor(point.y / 22)}`;
-        if (dense && !focused && (entity.type === 'rifle' || markerCells.has(cell))) continue;
-        markerCells.add(cell);
-        const mark = personnelRoleMark(entity.type);
-        if (mark) {
-          drawPersonnelBadge(ctx, point.x, point.y, entity.type, teamVisual(entity.owner,0,this.game).color);
-        }
-        continue;
-      }
-      const width = clamp(2.7 * this.camera.zoom, 2.4, 4);
-      ctx.save(); ctx.globalAlpha = .85; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(point.x - width, point.y - 2); ctx.lineTo(point.x, point.y); ctx.lineTo(point.x + width, point.y - 2);
-      ctx.strokeStyle = '#102025'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.strokeStyle = teamVisual(entity.owner,0,this.game).color; ctx.lineWidth = 1.35; ctx.stroke(); ctx.restore();
-    }
   }
 
   drawAttackFeedback() {

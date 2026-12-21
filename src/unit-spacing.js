@@ -1,20 +1,27 @@
 import { UNITS } from './data.js';
 
+// 同型号单位共用的活动层和基础碰撞半径只算一次，停机与滑行时的缩放仍逐架计算。
+const footprints = Object.create(null);
+for (const [type, { tags }] of Object.entries(UNITS)) {
+  const layer = tags.includes('jet') ? 'jet' : tags.includes('rotorcraft') ? 'rotorcraft' : tags.includes('drone') ? 'drone' : tags.includes('submerged') ? 'submerged' : tags.includes('ship') ? 'naval' : 'ground';
+  let radius = type === 'harvester' ? 29 : 30;
+  if (tags.includes('infantry')) radius = 9;
+  else if (tags.includes('rotorcraft')) radius = 48;
+  else if (tags.includes('jet')) radius = { airlift: 80, tanker: 80, bomber: 76, freightPlane: 68 }[type] || 40;
+  else if (tags.includes('drone')) radius = 20;
+  else if (tags.includes('ship')) radius = { carrier: 92, amphibious: 82, supplyShip: 76, destroyer: 65, submarine: 46, frigate: 48, patrol: 36, landing: 74, containerShip: 88 }[type] || 48;
+  footprints[type] = { layer, radius };
+}
+
 export function unitLayer(unit) {
-  const tags = UNITS[unit.type].tags;
-  return tags.includes('jet') ? 'jet' : tags.includes('rotorcraft') ? 'rotorcraft' : tags.includes('drone') ? 'drone' : tags.includes('submerged') ? 'submerged' : tags.includes('ship') ? 'naval' : 'ground';
+  return footprints[unit.type].layer;
 }
 
 export function unitRadius(unit) {
-  const tags = UNITS[unit.type].tags;
-  if (tags.includes('infantry')) return 9;
-  if (tags.includes('rotorcraft')) return 48;
-  // 进场与地面机体按停机展示比例收拢，避免停机位被巡航避碰半径堵死。
-  const apronScale = unit.reinforcement?.cargo && !['approach','glide','climb'].includes(unit.reinforcement.cargo.stage) ? .55 : ['approach', 'taxiIn', 'parked', 'taxiOut'].includes(unit.airfieldOps?.phase) ? .32 : 1;
-  if (tags.includes('jet')) return apronScale * ({ airlift: 80, tanker:80, bomber: 76, freightPlane: 68 }[unit.type] || 40);
-  if (tags.includes('drone')) return 20;
-  if (tags.includes('ship')) return { carrier: 92, amphibious:82, supplyShip:76, destroyer: 65, submarine: 46, frigate: 48, patrol: 36, landing: 74, containerShip: 88 }[unit.type] || 48;
-  return unit.type === 'harvester' ? 29 : 30;
+  const { layer, radius } = footprints[unit.type];
+  if (layer !== 'jet') return radius;
+  if (unit.reinforcement?.cargo && !['approach','glide','climb'].includes(unit.reinforcement.cargo.stage)) return radius * .55;
+  return ['approach', 'taxiIn', 'parked', 'taxiOut'].includes(unit.airfieldOps?.phase) ? radius * .32 : radius;
 }
 
 export class UnitSpatialIndex {
@@ -46,7 +53,9 @@ export class UnitSpatialIndex {
   }
 }
 
-export function formationOffsets(units, target) {
+export const FORMATIONS = ['square', 'line', 'column'];
+
+export function formationOffsets(units, target, mode = 'square') {
   const result = new Map(), layers = new Map();
   for (const unit of units) {
     const layer = unitLayer(unit);
@@ -57,7 +66,11 @@ export function formationOffsets(units, target) {
     const center = group.reduce((value, unit) => ({ x: value.x + unit.x / group.length, y: value.y + unit.y / group.length }), { x: 0, y: 0 });
     const angle = Math.atan2(target.y - center.y, target.x - center.x), forward = { x: Math.cos(angle), y: Math.sin(angle) }, right = { x: -forward.y, y: forward.x };
     // 两侧都可能提前八至十单位停下，编队间距需覆盖到达误差及碰撞余量。
-    const columns = Math.ceil(Math.sqrt(group.length)), rows = Math.ceil(group.length / columns), spacing = Math.max(...group.map(unitRadius)) * 2 + 24;
+    const spacing = Math.max(...group.map(unitRadius)) * 2 + 24;
+    // 队形沿行军方向转动。超长队自动折行，避免队尾留在上一个路口。
+    const span = Math.max(3, Math.floor(850 / spacing));
+    const columns = mode === 'line' ? Math.min(span, group.length) : mode === 'column' ? Math.ceil(group.length / span) : Math.ceil(Math.sqrt(group.length));
+    const rows = Math.ceil(group.length / columns);
     const slots = [];
     for (let row = 0; row < rows; row++) {
       const count = Math.min(columns, group.length - row * columns);
@@ -71,8 +84,13 @@ export function formationOffsets(units, target) {
     const remaining = [...group].sort((a, b) => a.id - b.id);
     for (const slot of slots) {
       const offset = { x: slot.x - mean.x, y: slot.y - mean.y };
-      remaining.sort((a, b) => Math.hypot(a.x - target.x - offset.x, a.y - target.y - offset.y) - Math.hypot(b.x - target.x - offset.x, b.y - target.y - offset.y) || a.id - b.id);
-      result.set(remaining.shift().id, offset);
+      // 只需本槽最近的单位；初始编号顺序保证等距时结果一致。
+      let nearest = 0, score = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const u = remaining[i], d = (u.x - target.x - offset.x) ** 2 + (u.y - target.y - offset.y) ** 2;
+        if (d < score) { nearest = i; score = d; }
+      }
+      result.set(remaining.splice(nearest, 1)[0].id, offset);
     }
   }
   return result;

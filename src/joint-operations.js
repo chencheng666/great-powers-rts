@@ -56,6 +56,7 @@ export const jointOperations={
     const home=this.ownedBuildings(side,'hq')[0]||units[0],center=units.reduce((a,u)=>({x:a.x+u.x/units.length,y:a.y+u.y/units.length}),{x:0,y:0});
     for(const u of units){
       if(u.fuelReturn||u.order?.type==='rearm'||u.order?.type==='restock')continue;
+      delete u.escort; delete u.coverStopped;
       u.jointMission={x,y,side,stage:'assemble',since:this.time,group:units.map(v=>v.id),rally:{x:center.x+(home.x-center.x)*.08,y:center.y+(home.y-center.y)*.08}};
       if(!unitMissionReady(this,u,leg(u,{x,y}))){if(fuelProfile(this,u)&&u.fuel<missionFuelNeed(this,u,leg(u,{x,y})))this.beginFuelReturn(u);else this.requestResupply(u);continue;}
       const ship=UNITS[u.type].tags.includes('ship'),ground=!ship&&!UNITS[u.type].tags.includes('air');

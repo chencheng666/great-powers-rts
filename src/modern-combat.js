@@ -224,6 +224,8 @@ export const modernCombat = {
   },
 
   updateProjectiles(dt) {
+    // 平静时跳过全场拦截手扫描，发射后的下一步仍按原顺序拦截。
+    if (!this.projectiles.length) return;
     const list = [...this.projectiles];
     // 优先拦截入境弹药；与普通射击共享射击间隔及弹药，不能同时无限输出。
     for (const defender of this.units.filter(u => alive(u) && !weaponsHeld(u) && this.time >= u.stunUntil && u.fireTimer <= 0)) {

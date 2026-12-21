@@ -1,5 +1,5 @@
 import { UNITS } from './data.js';
-import { formationOffsets } from './unit-spacing.js';
+import { moveSlots, slotGoal, stopEscortMove } from './squad-operations.js';
 import { supportsCombatStance } from './combat-stance.js';
 
 export const ORDER_QUEUE_LIMIT = 8;
@@ -15,11 +15,12 @@ export const commandQueue = {
       return false;
     }
     // 后续队形沿上一段计划的终点转向，不重复使用部队尚未出发的位置。
-    const planned = units.map(u => { const end = u.orderQueue?.at(-1) || u.order; return { ...u, x: Number.isFinite(end?.x) ? end.x : u.x, y: Number.isFinite(end?.y) ? end.y : u.y }; });
-    const offsets = formationOffsets(planned, { x, y });
+    const planned = units.map(u => { const end = u.orderQueue?.at(-1) || (!u.escort && u.order); return { ...u, x: Number.isFinite(end?.x) ? end.x : u.x, y: Number.isFinite(end?.y) ? end.y : u.y }; });
+    const slots = moveSlots(this, planned, x, y);
     for (const u of eligible) {
-      delete u.jointMission;
-      const offset = offsets.get(u.id), goal = this.resolveMoveGoal(u, Math.max(20, Math.min(this.world.width - 20, x + offset.x)), Math.max(20, Math.min(this.world.height - 20, y + offset.y)));
+      if (u.escort) stopEscortMove(u);
+      delete u.jointMission; delete u.escort; delete u.coverStopped;
+      const goal = slotGoal(slots.get(u.id));
       const order = { type: attackMove ? 'attackMove' : 'move', ...goal, ...(units.length > 1 ? { formation: true } : {}) };
       u.orderQueue ??= [];
       if (u.order) u.orderQueue.push(order);

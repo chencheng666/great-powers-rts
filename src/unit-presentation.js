@@ -19,9 +19,6 @@ export function nearestScreenSelection(entries, x, y, tolerance, project, select
   }
   return closest;
 }
-export function personnelRoleMark(type) {
-  return { rifle: '兵', engineer: '工', scout: '侦', evacuee: '援' }[type] || '';
-}
 export function setupUnitPresentation(renderer) {
   const select = document.querySelector('#unit-presentation');
   if (!select) return;

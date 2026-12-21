@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171d1b" />
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/official/official-emblem-180.png" />
-    <title>大国崛起 5.0.2 | 烽火潮声</title>
+    <title>大国崛起 5.1.0 | 智能前线</title>
   </head>
   <body>
     <div id="app">
@@ -79,15 +79,33 @@
               <button type="button" data-relay="beacon"></button>
             </div>
           </aside>
+          <section id="tactical-panel" hidden class="order-tray" aria-label="战术暂停">
+            <header><strong>战术暂停</strong><button id="plan-cancel">取消</button><button id="plan-go">执行</button></header>
+            <p id="plan-forecast" role="status"></p>
+            <ol id="plan-steps"></ol>
+          </section>
+          <section id="formation-panel" class="order-tray" hidden aria-label="编队设置">
+            <header><strong>行军队形</strong><button id="formation-close">收起</button></header>
+            <div class="formation-modes">
+              <button data-formation="square"><i data-lucide="grid-2x2"></i>方阵</button>
+              <button data-formation="line"><i data-lucide="ellipsis"></i>横队</button>
+              <button data-formation="column"><i data-lucide="ellipsis-vertical"></i>纵队</button>
+            </div>
+            <label><input type="checkbox" id="smart-cover" checked> 步兵自动靠近掩体</label>
+            <p id="formation-status"></p>
+            <button id="escort-btn">护卫领队</button>
+          </section>
           <aside id="snow-opening" class="battle-tutorial" hidden aria-label="雪岭开局引导">
             <header><strong>雪岭入海 · 首航</strong><button id="snow-opening-close" type="button">收起</button></header>
             <p id="snow-opening-tip">先找到己方巡逻艇，再给它下达第一条航行指令。</p>
-            <button id="snow-opening-focus" type="button">定位并选中巡逻艇</button>
+            <div class="voyage-actions"><button id="snow-opening-sail" type="button">启航</button><button id="snow-opening-focus" type="button">定位巡逻艇</button></div>
           </aside>
           <aside id="battle-tutorial" class="battle-tutorial" hidden aria-label="入门教学"><header><strong id="tutorial-count">入门教学</strong><button id="tutorial-toggle" type="button" aria-expanded="true">收起</button></header><ol id="tutorial-steps"></ol></aside><div class="battle-hud bottom-left" id="selection-panel"><span class="hud-label">当前选择</span><strong>未选择单位</strong><span>左键选择 · 框选部队 · 右键下达命令</span></div>
           <p class="touch-battle-hint">单指拖图 · 双指缩放 · 点部队后选指令</p><div class="command-toolbar" id="command-toolbar"><button class="command-btn" id="cancel-order-btn" title="取消当前定位" hidden><i data-lucide="x"></i><span>取消定位</span></button>
             <button class="command-btn" id="move-btn" title="移动部队"><i data-lucide="move-up-right"></i><span>移动</span></button>
             <button class="command-btn" id="attack-btn" title="攻击移动 A"><i data-lucide="crosshair"></i><span>攻击</span></button>
+            <button class="command-btn" id="formation-btn" aria-expanded="false" aria-controls="formation-panel" title="队形与护卫" hidden><i data-lucide="group"></i><span>队形</span></button>
+            <button class="command-btn" id="tactical-btn" aria-pressed="false" aria-controls="tactical-panel" title="战术暂停 G" hidden><i data-lucide="timer"></i><span>战术</span></button>
             <button class="command-btn" id="joint-move-btn" title="编队集结后推进" hidden><i data-lucide="flag"></i><span>编队推进</span></button>
             <button class="command-btn" id="patrol-btn" title="往返巡逻 P"><i data-lucide="route"></i><span>巡逻</span></button>
             <button class="command-btn" id="unload-btn" title="卸载部队或舰载机起飞 U" hidden><i data-lucide="log-out"></i><span>卸载</span></button>
@@ -113,7 +131,7 @@
       <div id="start-screen" class="start-screen">
         <div class="start-backdrop"><video id="menu-background-video" muted loop playsinline preload="none" aria-hidden="true"></video></div>
         <div class="start-shade"></div>
-        <header class="menu-topline"><span>大国崛起 5.0.2 · 烽火潮声</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
+        <header class="menu-topline"><span>大国崛起 5.1.0 · 智能前线</span><button id="player-name-btn" class="secondary-btn"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button></header>
         <div class="start-content">
           <section class="menu-intro" aria-label="游戏介绍">
             <div class="start-kicker"><span class="live-dot"></span> 现代即时战略</div>
@@ -144,7 +162,7 @@
           <div class="faction-list" id="faction-list"></div><details class="faction-field-guide"><summary id="faction-guide-title"></summary><p id="faction-guide-perk"></p><p id="faction-guide-ability"></p><div id="faction-doctrine" class="faction-doctrine"></div></details>
           <label id="nuclear-option" class="nuclear-option" hidden><input type="checkbox" id="nuclear-enabled"> 核威慑规则 <small>默认关闭 · 双方确认 · 可预警与反制</small></label>
           <div class="deployment-controls">
-            <section class="map-discovery-entry"><div><strong>选择你的下一场战斗</strong><p id="selected-map-summary"></p></div><button type="button" class="secondary-btn" data-map-browser>浏览全部战场</button></section><details class="mode-guide"><summary>新手指引 · 点击“战场”切换玩法</summary><p>初次推荐：灰谷入门 + 新兵。5000 初始资金、装甲与补给支援，首波进攻约 3 分钟后开始。先选坦克，右键移动；修理建筑、让战车靠近补给车。</p><p>想体验更多：战场下拉可选海峡海战、月表和纵深战区；“战术挑战”提供独立任务。准备好后也可提高难度。</p></details><div class="map-deployment"><label class="map-select">战场 <span class="select-shell"><select id="map-select"></select><i data-lucide="chevron-down"></i></span></label><input id="expanded-map" type="checkbox" checked hidden></div>
+            <section class="map-discovery-entry"><div><strong>选择你的下一场战斗</strong><p id="selected-map-summary"></p></div><button type="button" class="secondary-btn" data-map-browser>浏览战场</button></section><p id="online-map-note" class="frontline-note"></p><details class="mode-guide"><summary>新手指引 · 点击“战场”切换玩法</summary><p>初次推荐：灰谷入门 + 新兵。5000 初始资金、装甲与补给支援，首波进攻约 3 分钟后开始。先选坦克，右键移动；修理建筑、让战车靠近补给车。</p><p>雪岭可选电脑人数或 3 对 3，山海会战适合海陆协同，战略纵深适合阵地战。单机按 G 暂停规划路线。</p></details><div class="map-deployment"><label class="map-select">战场 <span class="select-shell"><select id="map-select"></select><i data-lucide="chevron-down"></i></span></label><input id="expanded-map" type="checkbox" checked hidden></div>
             <div class="victory-picker"><span>胜利规则</span><div class="victory-options" role="group" aria-label="胜利规则"><button type="button" class="victory-option active" data-victory="quick">快速对战<small>摧毁生产核心</small></button><button type="button" class="victory-option" data-victory="annihilation">全域歼灭<small>清除全部敌军</small></button><button type="button" class="victory-option" data-victory="control">据点控制<small>累计 240 分</small></button></div></div>
             <fieldset id="skirmish-rules" hidden><legend>单机遭遇战</legend>
               <label>参战席位 <select id="skirmish-layout"><option value="ffa6">5 个电脑混战</option><option value="duel">1 个电脑</option><option value="four">3 个电脑混战</option><option value="teams">3 对 3 · 两个电脑队友</option></select></label>
@@ -163,7 +181,7 @@
 
       <input id="save-file" type="file" accept=".json,application/json" hidden>
       <input id="challenge-profile-file" type="file" accept=".json,application/json" hidden>
-      <dialog id="map-browser" class="online-dialog map-browser" aria-labelledby="map-browser-title"><header><div><h2 id="map-browser-title">战场导航</h2><p>灰谷入门用于教学，其余按海陆地形和玩法选择；战区为架空设计，月表使用独立科幻装备。独立任务请从“战术挑战”进入。</p></div><button id="map-browser-close" type="button" class="secondary-btn">关闭</button></header><label class="online-field">搜索战场<input id="map-browser-search" type="search" placeholder="输入地图名称或战区" autocomplete="off"></label><div id="map-browser-filters" class="map-browser-filters" role="group" aria-label="地图分类"></div><p id="map-browser-count" role="status"></p><div id="map-browser-list" class="map-browser-list"></div></dialog>
+      <dialog id="map-browser" class="online-dialog map-browser" aria-labelledby="map-browser-title"><header><div><h2 id="map-browser-title">战场导航</h2><p>地形示意 · 蓝绿为己方起点，珊瑚色为其他阵营，金色为信标。</p></div><button id="map-browser-close" type="button" class="secondary-btn">关闭</button></header><label class="online-field">搜索战场<input id="map-browser-search" type="search" placeholder="输入战场名，也可以搜索旧地图" autocomplete="off"></label><div id="map-browser-filters" class="map-browser-filters" role="group" aria-label="地图分类"></div><p id="map-browser-count" role="status"></p><div id="map-browser-list" class="map-browser-list"></div></dialog>
       <dialog id="growth-dialog" class="online-dialog growth-dialog" aria-labelledby="growth-title"><header><h2 id="growth-title">指挥官征途</h2><button id="growth-close" type="button" class="secondary-btn">关闭</button></header><div id="growth-content"></div><p id="growth-status" role="status"></p></dialog>
       <dialog id="feedback-dialog" class="online-dialog" aria-labelledby="feedback-title"><form id="feedback-form"><header><h2 id="feedback-title">意见反馈</h2><button id="feedback-close" type="button" class="secondary-btn">关闭</button></header><p>欢迎告诉我们遇到的问题或建议。反馈会发送至游戏服务器，供管理员排查，保留期限为 12 个月，系统会定期清理。请勿填写密码、身份证等敏感信息；图片可能包含个人信息，请检查后再提交。</p><label class="online-field">反馈内容（必填，最多 2000 字）<textarea id="feedback-content" required maxlength="2000" rows="5"></textarea></label><label class="online-field">截图（可选，PNG、JPG 或 WebP，最大 512 KB）<input id="feedback-image" type="file" accept="image/png,image/jpeg,image/webp"></label><p id="feedback-status" role="status"></p><button class="primary-btn" type="submit">提交反馈</button></form></dialog>
       <dialog id="nickname-dialog" class="online-dialog" aria-labelledby="nickname-title"><form><div class="online-kicker">指挥官档案</div><h2 id="nickname-title">你的作战呼号</h2><label class="online-field">昵称<input autocomplete="nickname" maxlength="32" required placeholder="输入昵称" aria-label="昵称"></label><p class="telemetry-note">在线试玩会统计昵称、设备类型和前台游玩时长，用于改进游戏；离线游戏不联网统计。</p><p role="alert" class="online-error"></p><button type="submit" class="primary-btn"><i data-lucide="arrow-right"></i> 保存呼号</button><button type="button" class="secondary-btn" data-name-cancel>暂不填写</button></form></dialog>

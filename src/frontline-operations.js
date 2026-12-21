@@ -116,7 +116,21 @@ export const frontlineOperations = {
     const r=u.reinforcement;if(!r)return false;
     if(r.phase==='withdraw'||r.phase==='outbound'){
       const entry=UNITS[u.type].tags.includes('ship')?{x:3900+u.owner*180,y:this.world.height-120}:this.freightEntry(u.owner,false);if(!UNITS[u.type].tags.includes('ship'))entry.x=u.x;
-      if(distance(u,entry)<90&&this.time-r.startedAt>5){u.hp=0;return true;}
+      if (distance(u, entry) < 90 && this.time - r.startedAt > 5) {
+        // 失去接收基地后，尚未卸载的乘员随运输单位撤出。与本体一样不计战损，也不在地图边缘生成部队。
+        let withdrawn = 0;
+        for (const id of u.passengers) {
+          const passenger = this.getEntity(id);
+          if (passenger?.embarkedIn !== u.id) continue;
+          passenger.embarkedIn = null;
+          passenger.hp = 0;
+          withdrawn++;
+        }
+        u.passengers.length = 0;
+        u.hp = 0;
+        if (withdrawn && u.owner === 0) this.events.notice?.(`${UNITS[u.type].name}已携 ${withdrawn} 个单位撤离战区`);
+        return true;
+      }
       this.moveUnit(u,entry,dt,40);return true;
     }
     if(reinforcementDomain(r.type))return false;

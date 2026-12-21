@@ -70,6 +70,12 @@ function renderOverview() {
   }
   summaryTable(stages,['地图','曝光会话','点击部署','可操作','读档','首次指令','首批补给','满五分钟','切后台','返回菜单','结算','启动失败'],
     (r.stages||[]).map(row=>[mapNames[row.label]||row.label,row.shown,row.starts,row.ready,row.resumed,row.commands,row.supplies,row.five,row.background,row.exits,row.finished,row.failed]));
+  const frontline = (r.stages||[]).filter(row=>row.voyageShown || row.planOpened);
+  if (frontline.length) {
+    stages.append(node('h3','智能前线 · 首航与战术暂停'),node('p','按部署尝试去重。首航驶离要求实际移动 30 个地图单位，首航完成还需观察到补给到账。战术执行仅统计有指令的计划。','footnote'));
+    summaryTable(stages,['地图','首航提示','定位','下令','实际驶离','首航完成','跳过','战术暂停','执行计划'],
+      frontline.map(row=>[mapNames[row.label]||row.label,row.voyageShown,row.voyageFocus,row.voyageOrder,row.voyageMoved,row.voyageDone,row.voyageSkip,row.planOpened,row.planIssued]));
+  }
   const layouts={duel:'1 个电脑',four:'3 个电脑',ffa6:'5 个电脑',teams:'3 对 3'};
   summaryTable(clear('#skirmish-stats'),['地图','席位规则','军械库','可操作战局'],
     (r.skirmishes||[]).map(row=>[mapNames[row.map]||row.map,layouts[row.layout],row.arsenal?'共享':'经典',row.starts]));

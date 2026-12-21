@@ -1,3 +1,4 @@
+import { inCover } from './tactical-rules.js';
 import { turnToward } from './projectile-flight.js';
 
 export function unitAnimation(entry, unit, dt, time) {
@@ -25,6 +26,46 @@ export function unitAnimation(entry, unit, dt, time) {
   return a;
 }
 
+// 低姿由真实的掩体范围触发。抬枪只响应已看见的目标、警戒、护卫或实际开火。
+function easePose(value, goal, dt) {
+  if (value === undefined) return goal;
+  if (dt <= 0) return value;
+  if (Math.abs(goal - value) < .001) return goal;
+  return goal + (value - goal) * Math.exp(-dt * 10);
+}
+
+export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming) {
+  const guard = unit.combatStance === 'guard', held = unit.combatStance === 'ceasefire';
+  const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && inCover(game.map, unit);
+  const speed = Math.max(0, Math.min(1, motion.speed));
+  const lower = cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
+  motion.crouch = easePose(motion.crouch, lower, dt);
+  if (!entry.weaponPose || unit.type !== 'rifle') return;
+  const shouldered = !held && (guard || aiming || cover || unit.escort?.leaderId != null);
+  const pitch = held ? -.54 : shouldered ? 0 : -.24;
+  const fired = game.time - (unit.lastFireAt ?? -10) < .16;
+  motion.carry = easePose(motion.carry, pitch, dt);
+  // 快速从行军切入射击时，开火帧的枪口也要对准目标。
+  if (fired && !held && dt > 0) motion.carry = 0;
+  const sway = Math.sin(motion.phase * 2) * speed * .04;
+  const breath = Math.sin(game.time * 2.2 + unit.id) * .008 * (1 - speed);
+  entry.weaponPose.position.x = -.028 * (motion.recoil || 0);
+  entry.weaponPose.rotation.z = motion.carry + .48 * motion.crouch + .085 * speed + sway + breath;
+}
+
+// 近景从地形采样局部切平面，静止时复用。桥沿等高度突变不反推到膝关节。
+export function sampleFooting(entry, ground, near) {
+  if (!near) { entry.footing = null; return; }
+  const { x, y } = entry.entity;
+  const floor = entry.footing ??= {};
+  if (floor.x === x && floor.y === y && floor.heading === entry.heading) return;
+  const dx = Math.cos(entry.heading) * 2, dy = Math.sin(entry.heading) * 2;
+  const slope = (a, b) => Math.abs(a - b) > 1.6 ? 0 : (a - b) / 4;
+  floor.forward = slope(ground(x + dx, y + dy), ground(x - dx, y - dy));
+  floor.side = slope(ground(x - dy, y + dx), ground(x + dy, y - dx));
+  floor.x = x; floor.y = y; floor.heading = entry.heading;
+}
+
 // 行进时由位移决定步频。支撑脚以地面为基准沿身体后移，摆动脚跨过另一条腿。
 // 角度均为局部关节角，现场和俯视共用同一组动作，不写入对局数据。
 const turn = Math.PI * 2;
@@ -44,19 +85,23 @@ export function animateStride(entry, motion, id, time) {
   });
   const speed = motion.speed < .002 ? 0 : Math.min(1, motion.speed);
   const breath = Math.sin(time * 2.4 + id) * (1 - speed);
-  upperBody.rotation.z = motion.aimPitch - .018 * (motion.recoil || 0) - .145 * speed + .009 * breath;
-  if (speed === 0 && entry.strideResting) {
-    // 静止时仅保留呼吸，支撑腿、膝、踝的解持续有效。
-    upperBody.position.y = .971 + .004 * breath;
+  const crouch = motion.crouch || 0;
+  const grade = entry.footing?.forward || 0, sideGrade = entry.footing?.side || 0;
+  const drop = .107 * Math.abs(sideGrade) + (.043 + speed * .22) * Math.abs(grade);
+  upperBody.rotation.z = motion.aimPitch - .018 * (motion.recoil || 0) - .145 * speed - .48 * crouch + .009 * breath;
+  if (speed === 0 && entry.strideResting && entry.lastCrouch === crouch && entry.lastGrade === grade && entry.lastSide === sideGrade) {
+    // 只有坡度与姿态都未变时，才沿用原先的腿部解。
+    upperBody.position.y = .971 - crouch - drop + .004 * breath;
     return;
   }
   entry.strideResting = speed === 0;
+  entry.lastCrouch = crouch; entry.lastGrade = grade; entry.lastSide = sideGrade;
   // 让不同人物错开落脚和呼吸，暂停或复用镜头时不依赖渲染帧计数。
   const cycle = (motion.phase / turn + (id % 97) * .381966) % 1;
   const contact = .4 - .23 * speed;
   const stride = Math.min(.305, turn * 4.8 * contact / (2 * entry.scale * (entry.groundFactor || 1)));
   const beat = (cycle - contact * .5) * turn;
-  const hip = .881 - (.062 + .035 * Math.cos(beat * 2)) * speed;
+  const hip = .881 - crouch - drop - (.062 + .035 * Math.cos(beat * 2)) * speed;
   for (let i = 0; i < entry.strideJoints.length; i++) {
     const { leg, knee, ankle } = entry.strideJoints[i];
     if (!knee) continue;
@@ -64,15 +109,25 @@ export function animateStride(entry, motion, id, time) {
     const flight = Math.max(0, (phase - contact) / (1 - contact));
     const lift = Math.sin(flight * Math.PI);
     const step = flight ? -1 + 2 * flight * flight * (3 - 2 * flight) : 1 - 2 * phase / contact;
-    const forward = step * stride * speed + (i ? .032 : -.032) * (1 - speed);
-    const down = hip - sole - .225 * lift * lift * speed;
+    // 警戒时前后错步，屈膝卸力。脚掌相对地面法线旋转，脚踝沿法线抬高鞋底厚度。
+    const forward = step * stride * speed + (i ? -1 : 1) * (.032 + crouch * .6) * (1 - speed);
+    const floorY = grade * (forward - .01) + sideGrade * leg.position.z;
+    // 后腿深屈时踮起脚跟。把鞋底前缘投影回坡面，脚尖仍是实际支点。
+    const toe = i * crouch * 2.5 * (1 - speed);
+    const pitch = Math.atan(grade) - toe, sin = Math.sin(pitch), cos = Math.cos(pitch);
+    const normalY = cos + grade * sin;
+    const support = sole * Math.hypot(normalY, sideGrade) + .1445 * (grade * cos - sin);
+    const down = hip - support - .225 * lift * lift * speed - floorY;
     const reach = Math.hypot(forward, down);
     const bend = Math.acos(clampCos((reach * reach - thigh * thigh - calf * calf) / (2 * thigh * calf)));
     leg.position.y = hip;
     leg.rotation.z = Math.atan2(forward, down) + Math.acos(clampCos((thigh * thigh + reach * reach - calf * calf) / (2 * thigh * reach)));
     knee.rotation.z = -bend;
     // 抬脚时脚尖自然下垂，接地时鞋底归平。远景鞋与小腿已合并。
-    if (ankle) ankle.rotation.z = bend - leg.rotation.z - .36 * lift * lift * speed;
+    if (ankle) {
+      const roll = -Math.atan2(sideGrade, normalY);
+      ankle.rotation.set(roll, 0, bend - leg.rotation.z + pitch - .36 * lift * lift * speed, 'ZXY');
+    }
   }
   upperBody.position.y = 1 + hip - .91 + .004 * breath;
   upperBody.position.z = .023 * Math.cos(beat) * speed;

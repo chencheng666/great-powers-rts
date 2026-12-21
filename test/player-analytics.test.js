@@ -144,3 +144,12 @@ test('地图阶段按会话和部署尝试去重，五分钟关联真实战局',
   const [row]=db.report().stages;
   assert.deepEqual([row.label,row.shown,row.starts,row.ready,row.commands,row.five],['valley',1,1,1,1,1]);
 });
+
+test('首航显示、下令、真实驶离、补给和战术规划独立计数，同一次尝试重复上报只计一次', t=>{
+  const {db}=fixture(t), client=session(db);
+  const send=(event,attempt='voyage-attempt-01')=>client.send(0,{milestone:{event,mapId:'snowtosea',attempt,battleId:context().battleId}});
+  for(const event of ['voyageShown','voyageFocus','voyageOrder','voyageOrder','voyageMoved','voyageDone','planOpened','planIssued','planIssued'])send(event);
+  send('voyageShown','voyage-attempt-02');send('voyageSkip','voyage-attempt-02');
+  const row=db.report().stages.find(s=>s.label==='snowtosea');
+  assert.deepEqual([row.voyageShown,row.voyageFocus,row.voyageOrder,row.voyageMoved,row.voyageDone,row.voyageSkip,row.planOpened,row.planIssued,row.commands],[2,1,1,1,1,1,1,1,0]);
+});

@@ -1,3 +1,4 @@
+import { FORMATIONS, unitLayer } from './unit-spacing.js';
 import { validRelay } from './tidal-relay.js';
 import { SKIRMISH_LAYOUTS, skirmishSeats } from './skirmish.js';
 import { CARGO_STAGES, runwayCargo } from './cargo-airfield.js';
@@ -89,6 +90,8 @@ export function validateSave(save) {
     if(player.cyberSourceId!==undefined&&player.cyberSourceId!==null&&!Number.isSafeInteger(player.cyberSourceId))invalid();
     if(player.cyberPending!==undefined&&player.cyberPending!==null&&(!object(player.cyberPending)||!Number.isSafeInteger(player.cyberPending.sourceId)||(player.cyberPending.targetSide!==undefined&&(!Number.isInteger(player.cyberPending.targetSide)||player.cyberPending.targetSide<0||player.cyberPending.targetSide>=count||player.cyberPending.targetSide===side))||!finite(player.cyberPending.executeAt)||player.cyberPending.executeAt<0||player.cyberPending.executeAt>s.time+INTELLIGENCE_RULES.cyberWarning+.01))invalid();
   }
+  if (s.formationMode !== undefined && !FORMATIONS.includes(s.formationMode)) invalid();
+  if (s.smartCover !== undefined && typeof s.smartCover !== 'boolean') invalid();
   const map=battlefieldMap(config.mapId,config.battlefieldScale||1),world = map.world || WORLD, ids = new Set();
   if(map.missionOnly&&!s.challenge)invalid();
   const point = value => object(value) && finite(value.x) && finite(value.y);
@@ -98,6 +101,9 @@ export function validateSave(save) {
     if (['move', 'attackMove', 'attack', 'capture', 'patrol','infiltrate','defuse','collect'].includes(order.type) && !point(order)) invalid();
     if (order.type === 'patrol' && (!finite(order.originX) || !finite(order.originY) || !finite(order.destinationX) || !finite(order.destinationY) || [order.x, order.originX, order.destinationX].some(x => x < 0 || x > world.width) || [order.y, order.originY, order.destinationY].some(y => y < 0 || y > world.height))) invalid();
     if (['attack', 'capture', 'board','infiltrate','defuse','collect'].includes(order.type) && typeof order.targetId !== 'string' && !Number.isSafeInteger(order.targetId)) invalid();
+    if (order.following !== undefined && (order.type !== 'move' || typeof order.following !== 'boolean')) invalid();
+    if (order.onSight !== undefined && (!['move', 'attackMove'].includes(order.type) || typeof order.onSight !== 'boolean')) invalid();
+    if (order.takeCover !== undefined && (!['move', 'attackMove'].includes(order.type) || typeof order.takeCover !== 'boolean')) invalid();
     if(order.progress!==undefined&&(!finite(order.progress)||order.progress<0))invalid();
     if (order.homeId !== undefined && (order.type !== 'rearm' || !Number.isSafeInteger(order.homeId) || order.homeId < 1)) invalid();
   };
@@ -111,6 +117,14 @@ export function validateSave(save) {
       ids.add(entity.id);
       if (key === 'units') {
         if(!validFuelState(entity,config,s))invalid();
+        if (entity.coverStopped !== undefined && (entity.type !== 'rifle' || typeof entity.coverStopped !== 'boolean')) invalid();
+        if (entity.nextCoverAt !== undefined && (!finite(entity.nextCoverAt) || entity.nextCoverAt < 0 || entity.nextCoverAt > s.time + 2)) invalid();
+        if (entity.escort !== undefined) {
+          const task = entity.escort;
+          if (!object(task) || !Number.isSafeInteger(task.leaderId) || task.leaderId < 1 || task.leaderId === entity.id ||
+            !Number.isInteger(task.slot) || task.slot < 0 || task.slot >= 5000 || !finite(task.nextAt) || task.nextAt < 0 || task.nextAt > s.time + 1 ||
+            !UNITS[entity.type].damage || UNITS[entity.type].tags.includes('air') || entity.owner !== 0) invalid();
+        }
         if(entity.type==='amphibious'&&config.commandVersion!==1)invalid();
         if(entity.landTransportId!==undefined){const t=s.units.find(u=>u.id===entity.landTransportId);if(config.commandVersion!==1||entity.type!=='engineer'||!Number.isSafeInteger(entity.landTransportId)||entity.landTransportId<1||t&&(t.owner!==entity.owner||!['landing','amphibious','airlift'].includes(t.type)))invalid();}
         if(entity.jointMission!==undefined){const m=entity.jointMission;if(config.commandVersion!==1||!object(m)||!point(m)||m.x<0||m.y<0||m.x>world.width||m.y>world.height||m.side!==entity.owner||!['assemble','advance'].includes(m.stage)||!finite(m.since)||m.since<0||m.since>s.time||!point(m.rally)||m.rally.x<0||m.rally.y<0||m.rally.x>world.width||m.rally.y>world.height||!Array.isArray(m.group)||m.group.length>240||m.group.some(id=>!Number.isSafeInteger(id)||id<1))invalid();}
@@ -132,6 +146,7 @@ export function validateSave(save) {
         if (entity.orderQueue !== undefined) {
           if (!Array.isArray(entity.orderQueue) || entity.orderQueue.length > ORDER_QUEUE_LIMIT) invalid();
           for (const order of entity.orderQueue) {
+            checkOrder(order);
             if (!object(order) || !['move', 'attackMove'].includes(order.type) || !point(order) || order.x < 0 || order.x > world.width || order.y < 0 || order.y > world.height || order.formation !== undefined && typeof order.formation !== 'boolean') invalid();
           }
         }
@@ -176,6 +191,8 @@ export function validateSave(save) {
   }
   const transported = new Set(), units = new Map(s.units.map(u => [u.id, u]));
   for (const t of s.units) {
+    const leader = t.escort && units.get(t.escort.leaderId);
+    if (leader && (leader.owner !== t.owner || unitLayer(leader) !== unitLayer(t))) invalid();
     let weight = 0;
     for (const id of t.passengers) {
       const u = units.get(id);
@@ -255,6 +272,8 @@ export function createSave(game, view = {}, savedAt = Date.now()) {
   if (!game?.running || game.winner !== null) throw new Error('只能保存尚未结束的战局');
   const difficulty = Object.entries(AI_DIFFICULTIES).find(([, value]) => value === game.difficulty)?.[0];
   const save = { format: 'great-powers-rts', version: game.playerCount===6?2:SAVE_VERSION, savedAt, config: { ...(game.skirmishLayout?{skirmishLayout:game.skirmishLayout,strategicEnabled:game.strategicEnabled!==false,sharedArsenal:game.sharedArsenal,scienceArsenal:!!game.map.scienceArsenal}:{}), ...(game.mapId==='caiStrait'?{caiQuayRevision:1}:{}),...(game.commandVersion?{commandVersion:1}:{}),...(game.fuelVersion?{fuelVersion:game.fuelVersion}:{}),...(game.frontlineVersion?{frontlineVersion:game.frontlineVersion}:{}),...(game.sandbox?{sandbox:{...game.sandbox}}:{}),...(game.challenge?{challengeId:game.challenge.id}:{}),...(game.playerCount===6?{playerCount:6}:{}),nuclearEnabled:!!game.nuclearEnabled,battlefieldScale:game.battlefieldScale||1,battleId:game.battleId, mapId: game.mapId, victoryMode: game.victoryMode, difficulty, economyMode: game.economyMode }, state: { ...(game.relay ? { relay: game.relay } : {}), ...(game.campaign?{campaign:game.campaign}:{}),...(game.commandStats?{commandStats:game.commandStats}:{}),...Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, game[key]])),...(game.challenge?{challenge:game.challenge}:{}),pendingNuclear:!!game.pendingNuclear, logistics: game.logistics,resourceSites:game.resourceSites||[], battleStats: game.battleStats }, view };
+  save.state.formationMode = game.formationMode;
+  save.state.smartCover = game.smartCover;
   validateSave(save);
   return JSON.parse(JSON.stringify(save));
 }

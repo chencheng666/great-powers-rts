@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 
 const root = resolve(import.meta.dirname, '..'), dist = join(root, 'dist');
 const release = process.argv[2];
+const analyticsPanel = process.argv.includes('--analytics-panel');
 const sitePages = process.argv.includes('--site-pages');
 const offline = process.argv.includes('--offline');
 const utools = process.argv.includes('--utools');
@@ -25,7 +26,7 @@ try {
     // 音轨按内容摘要增量发布，未改动的视频和贴图继续验证服务器原文件。
     if (/^mountain-sea-(calm|battle)-[0-9A-Za-z_-]+\.m4a$/.test(name)||/\.(js|css)$/.test(name)||/^battle-montage-vp8-[0-9A-Za-z_-]+\.webm$/.test(name)||/^official-.*\.(svg|png|webp)$/.test(name)||/^THIRD-PARTY-ASSETS-[0-9A-Za-z_-]+\.txt$/.test(name)||/^battle-library-[0-9A-Za-z_-]+\.glb$/.test(name)) await copyFile(join(dist, 'assets', name), join(stage, 'assets', name));
   }
-  const pages = ['index.html', ...(releaseManifest ? ['release.json'] : []), 'assets/licenses/third-party-assets.txt', 'official/third-party-assets.txt', ...(sitePages ? ['official/index.html', 'official/site.js', 'downloads/index.html'] : []), ...(offline || utools ? ['downloads/manifest.json'] : []), ...(utools ? ['utools/privacy/index.html'] : [])];
+  const pages = ['index.html', ...(analyticsPanel ? ['admin/admin.js'] : []), ...(releaseManifest ? ['release.json'] : []), 'assets/licenses/third-party-assets.txt', 'official/third-party-assets.txt', ...(sitePages ? ['official/index.html', 'official/site.js', 'downloads/index.html'] : []), ...(offline || utools ? ['downloads/manifest.json'] : []), ...(utools ? ['utools/privacy/index.html'] : [])];
   if (offline || utools) {
     const manifest = JSON.parse(await readFile(join(dist, 'downloads/manifest.json'), 'utf8'));
     const wanted = [offline && { name: manifest.offlineFile, extension: 'zip' }, utools && { name: manifest.utoolsFile, extension: 'upxs' }].filter(Boolean);

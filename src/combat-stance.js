@@ -22,7 +22,9 @@ export const combatStanceCommands = {
       const u = this.getEntity(id);
       if (!supportsCombatStance(u) || u.owner !== side || u.hp <= 0 || u.embarkedIn) continue;
       u.combatStance = stance; changed = true;
+      delete u.coverStopped;
       if (stance === 'free') continue;
+      delete u.escort; delete u.jointMission;
       // 整备及登乘属于玩家明确安排的保障行动，不被姿态开关中断。
       if (!['rearm', 'board'].includes(u.order?.type)) u.order = null;
       u.orderQueue = []; u.resumeOrder = null; u.targetId = null;

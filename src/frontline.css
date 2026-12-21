@@ -1,0 +1,83 @@
+.frontline-note {font-size:12px;color:#b4cdc4;line-height:1.6}
+#battlefield .order-tray, #battlefield #snow-opening {
+  position:absolute;z-index:8;box-sizing:border-box;width:min(300px,calc(100% - 24px));padding:12px 14px;
+  color:#e9f4ed;background:linear-gradient(130deg,#172e30f5,#0b1d23f2);border:1px solid #8cad9f7a;
+  border-radius:10px;box-shadow:0 5px 22px #06121942;font-size:13px;overflow:auto;line-height:1.5
+}
+#battlefield #snow-opening {left:16px;top:clamp(158px,25%,240px);max-height:40%}
+#battlefield .order-tray {left:50%;transform:translateX(-50%);max-height:46%}
+#formation-panel {bottom:96px}
+#tactical-panel {top:14px}
+#battlefield .order-tray header,#snow-opening header,.voyage-actions,.formation-modes,#plan-steps li {
+  display:flex;align-items:center;gap:6px
+}
+.order-tray header strong,#snow-opening header strong {margin-right:auto;color:#f6dfa9;font-size:14px}
+.order-tray button,#battlefield #snow-opening button {
+  border:1px solid #769a9259;background:#324949;color:#e7f0ec;font:inherit;
+  padding:6px 10px;border-radius:6px;min-height:32px;white-space:nowrap
+}
+.order-tray button:hover,#battlefield #snow-opening button:hover {border-color:#96dbb8}
+.order-tray button:disabled {opacity:.38}
+.order-tray [aria-pressed=true],#battlefield #snow-opening-sail,#plan-go {
+  background:#99e1c4!important;color:#0d3128!important;font-weight:bold!important
+}
+.order-tray[hidden],.order-tray [hidden],#battlefield #snow-opening-sail[hidden],
+#battlefield.planning :is(#battle-tutorial,#snow-opening,#building-info,#relay-panel,#patrol-btn,#joint-move-btn,#unload-btn,#carrier-recall-btn,#resupply-btn,#stop-btn,.selection-actions) {display:none!important}
+#battlefield.planning {box-shadow:inset 0 0 0 2px #e6c284}
+#tactical-btn[aria-pressed=true],#formation-btn[aria-expanded=true] {color:#9cf2dc;border-color:#69c8b6;background:#1a4644}
+.formation-modes {margin:10px 0}
+.formation-modes button {flex:1;display:flex;align-items:center;gap:5px;justify-content:center}
+.formation-modes svg {width:16px;height:16px}
+.order-tray label {display:flex;gap:5px;align-items:center;cursor:pointer}
+.order-tray input {accent-color:#76d7b5;width:17px;height:17px;margin:0}
+.order-tray p,#battlefield #snow-opening p {line-height:1.6;color:#c4dad4;margin:8px 0}
+#escort-btn,#snow-opening-sail {flex:1}
+#plan-steps {list-style:none;padding:0;margin:0;max-height:17vh;overflow:auto}
+#plan-steps li {margin:3px 0}
+#plan-steps button {padding:5px;min-width:28px}
+#plan-steps li button:first-child {flex:1;text-align:left;background:none;border:0;font-size:12px}
+@media(max-width:900px),(pointer:coarse) and (max-width:1000px){
+  #battlefield #snow-opening {left:10px;top:68px;max-height:32%;width:min(278px,calc(100% - 20px))}
+  #tactical-panel {top:62px}
+  #battlefield .order-tray {padding:9px 11px;max-height:36%}
+  #formation-panel {bottom:12px}
+  #battlefield:has(#formation-panel:not([hidden])) :is(#selection-panel,.touch-battle-hint) {visibility:hidden}
+  #battlefield #snow-opening button,.order-tray button {min-height:38px}
+  #plan-steps button {min-width:33px}
+  #battlefield.planning:has(#formation-panel:not([hidden])) #tactical-panel {display:none}
+}
+@media(max-height:510px) {
+  #battlefield #tactical-panel,#battlefield #formation-panel,#battlefield #snow-opening {left:auto;right:6px;top:5px;bottom:auto;transform:none;max-height:68%}
+  #battlefield.planning:has(#formation-panel:not([hidden])) #tactical-panel {display:none}
+}
+
+#map-browser .map-browser-card {display:grid;grid-template-columns:1fr auto;align-content:start;gap:6px 4px}
+#map-browser .map-browser-card :is(svg,span) {grid-column:1/-1}
+#map-browser .map-browser-card svg {background:radial-gradient(#36524e,#102422)}
+#map-browser .map-browser-card small {align-self:center}
+#map-browser .map-browser-card strong {font-size:14px}
+@media(min-width:761px) {
+  #map-browser {padding:18px 22px}
+  #map-browser .map-browser-card svg {height:clamp(78px,14vh,144px)}
+  #map-browser .map-browser-card small {font-size:10px}
+  #map-browser .map-browser-list {gap:10px}
+  #map-browser .map-browser-filters {margin-top:8px}
+  #map-browser .online-field {margin:0}
+  #map-browser-count {margin:6px 0}
+  #map-browser header :is(p,h2) {margin:0 0 5px}
+}
+@media(max-width:900px) {
+  #map-browser .map-browser-card small {grid-column:1/-1}
+}
+
+/* 竖屏保持镜头按钮的触控尺寸，把缩放比例移到按钮下方，给兵力统计留出整列。 */
+@media (max-width:480px) {
+  #battlefield .camera-tools {gap:2px;transform:none}
+  #battlefield .camera-tools output {position:absolute;top:100%;left:43px;width:82px!important;
+    line-height:14px;background:#10242bd9;border-radius:0 0 6px 6px;pointer-events:none}
+  #app .topbar .resource.army {max-width:calc(100vw - 242px);min-width:0;padding-inline:5px;height:46px}
+  #app .topbar .resource.army svg {display:none}
+  #app .topbar .resource.army small {white-space:normal;line-height:1.25}
+  #battlefield #tactical-panel {top:74px}
+  #battlefield #snow-opening {top:74px}
+}

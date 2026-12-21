@@ -122,7 +122,7 @@ export class PlayerAnalytics {
           ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,ms=ms+excluded.ms,mode=CASE WHEN excluded.mode='sandbox' THEN 'sandbox' ELSE mode END,outcome=COALESCE(excluded.outcome,outcome)`).run(`${body.sessionId}:${context.battleId}`, player.id, body.sessionId, context.battleId, context.mode, safeText(context.mapId, 40), safeText(context.faction, 30), safeText(body.version, 40), now, now, credited, ['win', 'loss', 'draw', 'left'].includes(context.outcome) ? context.outcome : null);
       }
       const step=body.milestone;
-      if(step && ['shown','deploy','ready','resumed','command','supply','finished','failed','background','left','videoFallback','videoRecovered'].includes(step.event) && typeof step.mapId==='string' && /^[a-zA-Z0-9_-]{1,40}$/.test(step.mapId) && (step.attempt==='menu'||identifier(step.attempt))){
+      if(step && ['shown','deploy','ready','resumed','command','supply','finished','failed','background','left','videoFallback','videoRecovered','voyageShown','voyageFocus','voyageSkip','voyageOrder','voyageMoved','voyageDone','planOpened','planIssued'].includes(step.event) && typeof step.mapId==='string' && /^[a-zA-Z0-9_-]{1,40}$/.test(step.mapId) && (step.attempt==='menu'||identifier(step.attempt))){
         this.db.prepare('INSERT OR IGNORE INTO analytics_stages VALUES(?,?,?,?,?,?,?,?,?)').run(body.sessionId,step.attempt,step.mapId,step.event,now,['duel','four','teams','ffa6'].includes(step.layout)?step.layout:'',Number(step.arsenal===true),Math.max(0,Math.min(86400000,Number(step.elapsed)||0)),identifier(step.battleId)?step.battleId:'');
       }
       if (['render', 'resource', 'script', 'network'].includes(body.error)) this.db.prepare('INSERT INTO analytics_errors(player_id,session_id,at,kind,detail) VALUES(?,?,?,?,?)').run(player.id, body.sessionId, now, body.error, safeText(body.errorDetail, 160).replace(/[^A-Za-z0-9_./: -]/g, ''));
@@ -157,6 +157,9 @@ export class PlayerAnalytics {
     const stages=this.db.prepare(`
       SELECT m.map label,COUNT(DISTINCT CASE WHEN event='shown' THEN m.session_id END) shown,
         SUM(event='deploy') starts,SUM(event='ready') ready,SUM(event='resumed') resumed,
+        SUM(event='voyageShown') voyageShown,SUM(event='voyageFocus') voyageFocus,SUM(event='voyageSkip') voyageSkip,
+        SUM(event='voyageOrder') voyageOrder,SUM(event='voyageMoved') voyageMoved,SUM(event='voyageDone') voyageDone,
+        SUM(event='planOpened') planOpened,SUM(event='planIssued') planIssued,
         SUM(event='command') commands,SUM(event='supply') supplies,SUM(event='failed') failed,
         SUM(event='background') background,SUM(event='left') exits,SUM(event='finished') finished,
         COUNT(DISTINCT CASE WHEN m.event='ready' AND p.ms>=300000 THEN p.id END) five

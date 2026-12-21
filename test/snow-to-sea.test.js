@@ -55,8 +55,13 @@ test('六方存档往返保留迷雾、地貌与电脑错峰计划，旧六域�
   assert.notDeepEqual(new Game('china','russia',{}, {mapId:'sixfront'}).map.spawns,g.map.spawns);
 });
 
-test('主地图检索入口收敛到雪岭入海，历史地图仍可检索',()=>{
-  assert.deepEqual(discoverMaps(Object.keys(MAPS),'recommended','',Date.parse('2026-12-10T00:00:00+08:00')),['snowtosea','confluence']);assert(discoverMaps(Object.keys(MAPS),'all').includes('confluence'));assert.match(mapBrief('snowtosea').special,/5个电脑/);
+test('首轮推荐保留雪岭入海和山海会战，雪岭简介说明可选电脑人数和组队方式', () => {
+  const ids = Object.keys(MAPS);
+  assert.deepEqual(discoverMaps(ids, 'recommended', '', Date.parse('2026-12-10T00:00:00+08:00')), ['snowtosea', 'confluence']);
+  assert(discoverMaps(ids, 'all').includes('confluence'));
+  const brief = mapBrief('snowtosea').special.replace(/\s+/g, '');
+  assert.match(brief, /1、3、5个电脑/);
+  assert.match(brief, /3对3/);
 });
 
 test('五个电脑用实际运输收入扩建和推进，不采购矿车，真人席位不被电脑接管',()=>{

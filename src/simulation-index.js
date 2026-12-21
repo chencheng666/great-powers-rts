@@ -9,10 +9,14 @@ export class CombatSpatialIndex {
       this.cells.get(key).push(i);
     }
   }
-  query(point,radius){
+  query(point,radius,excludeOwner){
     const indices=[],size=this.cellSize;
     for(let y=Math.floor((point.y-radius)/size);y<=Math.floor((point.y+radius)/size);y++)for(let x=Math.floor((point.x-radius)/size);x<=Math.floor((point.x+radius)/size);x++){
-      const bucket=this.cells.get(x+65536*y);if(bucket)for(const index of bucket)indices.push(index);
+      const bucket=this.cells.get(x+65536*y);
+      // 敌情查询不必排序本方单位。中立物件与盟友关系仍交给调用方判断。
+      if(bucket)for(const index of bucket) {
+        if(excludeOwner == null || this.entities[index].owner !== excludeOwner) indices.push(index);
+      }
     }
     indices.sort((a,b)=>a-b);return indices.map(i=>this.entities[i]);
   }

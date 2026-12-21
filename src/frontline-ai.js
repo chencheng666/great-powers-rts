@@ -141,7 +141,9 @@ export const frontlineAI = {
     const harbor=this.map.harbors[this.nearestEnemySide(side)]?.approach;
     for(const u of ready.filter(u=>['patrol','frigate','destroyer','submarine','carrier'].includes(u.type))){
       if(fuelEnabled(this)&&u.type==='carrier'&&this.carrierAircraft(u).some(p=>p.fuelReturn||p.fuelServiceId)){u.order=null;u.path=[];continue;}
-      const goal=landing?this.navalGoal(landing.x+Math.cos(u.id)*260,landing.y+Math.sin(u.id)*260,100):this.time>110?harbor:this.map.harbors[side].approach;
+      // 首批物资从同一河口入场。下游巡逻艇在本港接应，避免穿越上游敌港追赶刚入场的货船。
+      const awaitConvoy=u.type==='patrol'&&this.map.snowToSea&&!this.relay&&this.time<55&&landing?.freight&&distance(landing,this.map.harbors[side].approach)>460;
+      const goal=landing&&!awaitConvoy?this.navalGoal(landing.x+Math.cos(u.id)*260,landing.y+Math.sin(u.id)*260,100):this.time>110?harbor:this.map.harbors[side].approach;
       if(goal)this.frontlineAIOrder(u,'attackMove',goal);
     }
   }

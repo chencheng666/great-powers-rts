@@ -6,6 +6,8 @@ export function armyDetailPlan(units, zoom, quality, selected, center, previous)
   const trackBudget = units.length <= (previous?.trackBudget === false ? 112 : 120);
   const zoomTracks = previous ? zoom >= (previous.zoomTracks ? 1.34 : 1.46) : zoom >= 1.4;
   const limit = !zoomNear ? 0 : tier === 2 ? 12 : tier === 1 ? 24 : quality === 'high' ? Infinity : 32;
+  // 战略视角下没有近景名额，整支军团无需反复按与镜头的距离排序。
+  if (!limit) return { near: new Set(), tracks: zoomTracks && trackBudget, zoomNear, zoomTracks, trackBudget, tier };
   const selectedIds = new Set(selected);
   const score = u => Math.hypot(u.x-center.x,u.y-center.y) - (previous?.near?.has(u.id) ? 70 : 0);
   const ranked = units.filter(u=>['rifle','engineer','scout'].includes(u.type)).sort((a,b)=> Number(selectedIds.has(b.id))-Number(selectedIds.has(a.id)) || score(a)-score(b) || a.id-b.id);
