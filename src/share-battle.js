@@ -21,12 +21,16 @@ export function parseMissionCode(input) {
 }
 export function reportLines(g) {
   const own=battleReport(g)?.sides[0];
-  const win=g.winner===0?'胜利':g.winner==='draw'?'平局':'失利';
+  const win=g.winner===0?'胜利':g.winner==='draw'?(g.coop?'中止':'平局'):'失利';
   const title=g.nation?'大国时代 · '+(NATION_OUTCOMES[g.nation.outcome]||'战役'):g.coop?'山海守望 · '+COOP_STEPS[g.coop.chapter].name:g.weekly?weeklyRule(g.weekly.week).name:
     g.convoy?.run?'雪松桥护航':g.map.name;
-  const stats=own?['击毁 '+Math.round(own.kills)+'　损失 '+Math.round(own.losses)+'　物资到账 '+Math.round(own.delivered||0)]:[];
+  // 护航按完成卸货的船计分，空运和其他收入不计入海运任务。
+  const route=g.convoy?.run;
+  const goal=route?['货船到港 '+route.delivered+' 艘　损失 '+route.lost+' 艘　海运到账 '+Math.round(g.logistics[0].seaDelivered||0)]:
+    g.nation?['发展度 '+Math.floor(g.nation.growth)+'　商港额外收入 '+Math.floor(g.nation.trade)]:[];
+  const stats=own?['击毁 '+Math.round(own.kills)+'　总战损 '+Math.round(own.losses)+'　物资合计 '+Math.round(own.delivered||0)]:[];
   const code=g.convoy?.run?['挑战码 '+missionCode(g.weekly?.week)]:[];
-  return ['大国崛起 · '+title,(g.coop?'双人合作':'')+win+'　'+clockText(g.time),...stats,...code];
+  return ['大国崛起 · '+title,(g.coop?'双人合作':'')+win+'　'+clockText(g.time),...goal,...stats,...code];
 }
 
 export async function copyBrief(text,root,message) {
@@ -52,10 +56,13 @@ export function downloadReport(g,renderer) {
   }
   ctx.fillStyle='#eecb81';ctx.fillRect(60,68,62,6);
   ctx.font='bold 25px sans-serif';ctx.fillText('联合指挥　/　战区记录',62,123);
-  reportLines(g).forEach((line,i)=>{
-    ctx.fillStyle=['#fff','#a4efe0','#d6e4e4','#f0cd8e'][i];
-    ctx.font=['bold 54px sans-serif','bold 43px sans-serif','32px sans-serif','bold 26px monospace'][i];
-    ctx.fillText(line,58,[225,310,399,484][i],955);
+  const lines=reportLines(g);
+  const step=lines.length>4?66:86;
+  lines.forEach((line,i)=>{
+    const code=line.startsWith('挑战码 ');
+    ctx.fillStyle=i===0?'#fff':i===1?'#a4efe0':code?'#f0cd8e':'#d6e4e4';
+    ctx.font=i===0?'bold 54px sans-serif':i===1?'bold 43px sans-serif':code?'bold 26px monospace':'32px sans-serif';
+    ctx.fillText(line,58,i===0?225:310+(i-1)*step,955);
   });
   ctx.fillStyle='#b9d4d8';ctx.font='24px sans-serif';ctx.fillText('www.daguojueqi.site',62,586);
   const link=document.createElement('a');

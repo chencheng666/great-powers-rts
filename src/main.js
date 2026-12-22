@@ -689,7 +689,7 @@ function updateUI(force = false) {
   $('#pause-btn').setAttribute('aria-label', g.paused ? '继续作战' : '暂停游戏');
   $('#pause-btn').title = g.paused ? '继续作战' : '暂停游戏';
   $('#minimap-shell').classList.toggle('radar-offline', !g.hasRadarIntel(0));
-  $('#battle-status').textContent = g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待${g.coop?'队友':'对手'}重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? (g.coop?'双人合作':'联网对战') : g.relay ? '接力 · 剩余 ' + seconds(Math.max(0, Math.ceil(RELAY.duration - g.time))) : '战斗进行中';
+  $('#battle-status').textContent = !g.running ? '战斗结束' : g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待${g.coop?'队友':'对手'}重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? (g.coop?'双人合作':'联网对战') : g.relay ? '接力 · 剩余 ' + seconds(Math.max(0, Math.ceil(RELAY.duration - g.time))) : '战斗进行中';
   const q = p.buildQueue;
   const activeProducer = g.ownedBuildings(0).find(b => b.active) || g.ownedBuildings(0).find(b => b.queue.length);
   if (g.pendingBuilding) {
@@ -1288,6 +1288,8 @@ function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
   const game=state.game,win=winner===0,draw=winner==='draw';
   operations.review(game);
+  // 最后一班货船损失或到港时，战局已停止刷新，立即同步计数和时间。
+  if(game.convoy?.run||game.nation||game.customMission||game.coop)updateUI(true);
   if(game.customMission){
     gameAudio.say(win?'victory':'defeat');
     showModal(win?'共创任务完成':'共创任务未完成',operations.result(game)+battleReportHTML(game),

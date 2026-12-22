@@ -4,6 +4,7 @@ import { Game } from '../src/game.js';
 import { createSave, validateSave } from '../src/savegame.js';
 import { escortPlan, orderEscort, convoyForecast, cancelEscort } from '../src/convoy-command.js';
 import { ActionReplay } from '../src/action-replay.js';
+import { reportLines } from '../src/share-battle.js';
 
 const start=(options={convoyRun:true})=>new Game('china','asia',{},options);
 function advance(g,seconds){for(let i=0;i<seconds*20&&g.running;i++)g.update(.05);}
@@ -48,6 +49,10 @@ test('雪松桥三班封顶，失去港口或损失两班提前失败',()=>{
     const u=h.launchFreight(0,true);h.damage(u,9999,3);advance(h,.1);
   }
   assert.equal(h.convoy.run.lost,2);assert.equal(h.winner,3);
+  const lines=reportLines(h);
+  assert.match(lines[2],/货船到港 0 艘　损失 2 艘　海运到账 0/);
+  assert.match(lines[3],/物资合计/);
+  assert.equal(lines.at(-1),'挑战码 DG6-SEA');
   const v=start();v.convoy.run.launched=3;assert.equal(v.launchFreight(0,true),null);
 });
 
