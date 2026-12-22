@@ -1,8 +1,15 @@
 {
-  "version": "5.1.0",
-  "releaseTag": "v5.1.0",
-  "createdAt": "2026-12-21T02:19:16+00:00",
+  "version": "6.1.0",
+  "releaseTag": "v6.1.0",
+  "createdAt": "2026-12-22T13:31:19+00:00",
   "files": [
+    {
+      "name": "packages/Great-Powers-RTS-v6.1.0.zip",
+      "label": "6.1.0 · 玩家共创 · 大国时代 · 免安装离线单机 ZIP",
+      "size": 71323082,
+      "sha256": "d23db250e8262529d2268c5a6f7b9a350d476b9f5ca366263bc9e3780910dfd2",
+      "status": "完整解压后打开 PLAY.html。在「战区行动」编辑地图、导入作品码，或进入大国时代。"
+    },
     {
       "name": "packages/Great-Powers-RTS-v5.1.0-20261221-home-r1.zip",
       "label": "5.1.0 · 智能前线 · 全新首页 · 免安装离线单机 ZIP",
@@ -1250,9 +1257,10 @@
       "status": "CI构建通过，大小与SHA256来自GitHub发行API；未在全部对应硬件实测，Mac未公证、Windows未签名。"
     }
   ],
-  "webReleaseTag": "v5.1.0",
-  "updatedAt": "2026-12-21",
+  "webReleaseTag": "v6.1.0",
+  "updatedAt": "2026-12-22",
   "archiveTags": [
+    "v5.1.0",
     "v5.0.2",
     "v5.0.1",
     "v5.0.0",
@@ -1273,8 +1281,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v5.1.0-20261221-home-r1.zip",
-  "webBuild": "20261221-home-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v6.1.0.zip",
+  "webBuild": "20261222-joint-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"
