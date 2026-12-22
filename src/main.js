@@ -1,3 +1,5 @@
+import { unitTitle } from './regiment.js';
+import { weekStatus } from './weekly.js';
 import { operationsUI } from './operations-ui.js';
 import { frontlineUI } from './frontline-ui.js';
 import { MAIN_MAPS, deploymentMap, onlineMap } from './map-discovery.js';
@@ -427,7 +429,7 @@ async function deployGame(save = null, onlinePayload = null) {
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
   $('#mission-label').textContent = `${state.game.sandbox ? '沙盘演练 · ' : ''}${state.game.map.islandObjective?.name ?? VICTORY_MODES[state.victoryMode].name} · ${state.game.map.name}`;
   if (state.game.challenge) { const d=CHALLENGES[state.game.challenge.id];$('#mission-label').textContent=d.name+' · 战术挑战'; state.renderer.centerOn(d.camera?.x||(state.game.challenge.id==='corridor'?760:1000),d.camera?.y||(state.game.challenge.id==='corridor'?1030:720)); }
-  if (state.game.convoy?.run) $('#mission-label').textContent = '雪松桥护航 · 雪岭入海';
+  if (state.game.convoy?.run) $('#mission-label').textContent = state.game.weekly?weekStatus(state.game).rule.name+' · 每周挑战':'雪松桥护航 · 雪岭入海';
   if (state.game.relay) $('#mission-label').textContent = '潮汐接力 · 雪岭入海';
   $('#minimap-map').textContent = state.game.map.name;
   $('#minimap-sector').textContent = state.game.map.sector;
@@ -639,6 +641,8 @@ function updateUI(force = false) {
   } else if (g.relay) {
     const [home, away] = relayScores(g);
     $('#battle-objective').textContent = `我方 ${home} · 对方 ${away} · 目标 ${RELAY.goal} 分`;
+  } else if (g.weekly) {
+    $('#battle-objective').textContent=weekStatus(g).text;
   } else if (g.convoy?.run) {
     const r=g.convoy.run;
     $('#battle-objective').textContent='已到港 '+r.delivered+' 艘 · 损失 '+r.lost+' 艘';
@@ -870,7 +874,7 @@ function updateSelection() {
     const actions = e.kind === 'building' ? `<div class="selection-actions"><button type="button" data-action="repair" class="${e.repairing ? 'active' : ''}" title="${e.hp >= e.maxHp && !e.repairing ? '建筑完好' : e.repairing ? '停止维修' : '维修建筑'}" ${e.hp >= e.maxHp && !e.repairing ? 'disabled' : ''}>${icon('wrench')}</button>${e.type === 'hq' ? '' : `<button type="button" data-action="sell" title="出售建筑，返还一半造价" aria-label="出售建筑">${icon('coins')}<span>出售</span></button>`}</div>` : e.type === 'apc' ? `<div class="selection-actions"><button type="button" data-action="unload" title="乘员下车" aria-label="乘员下车">${icon('log-out')}</button></div>` : '';
     const robot = e.kind === 'unit' && isLunarRobot(g.map, e.type);
     const unitActions = e.kind === 'unit' && e.owner === 0 && !UNITS[e.type].tags.includes('logistics') ? `<div class="selection-actions">${UNITS[e.type].capacity ? `<button type="button" data-action="unload" title="卸载部队" aria-label="卸载部队">${icon('log-out')}</button>` : ''}${robot || fuelProfile(g,e) || UNITS[e.type].ammo || UNITS[e.type].tags.some(t => ['air', 'ship'].includes(t)) ? `<button type="button" data-action="resupply" title="${robot ? '返回充电维修' : '返回基地维修补给'}" aria-label="${robot ? '返回充电维修' : '返回基地维修补给'}">${icon(robot ? 'battery-charging' : 'fuel')}</button>` : ''}${e.type === 'supply' ? `<button type="button" data-action="auto-supply" class="${e.autoSupply !== false ? 'active' : ''}" aria-pressed="${e.autoSupply !== false}" title="自动寻找保障目标" aria-label="自动寻找保障目标">${icon('scan-search')}</button>` : ''}</div>` : '';
-    panel.innerHTML = `<span class="hud-label">当前选择${profile ? ` · ${profile.category}` : ''}</span><strong>${name}</strong><span class="selection-health">${selectionStatus(e)}</span>${profile ? `<span class="equipment-detail" title="${profile.description}">${profile.description}${inCover(g.map, e) ? ' · 掩体内' : ''}</span>` : ''}${e.kind === 'building' ? actions : unitActions}`;
+    panel.innerHTML = `<span class="hud-label">${unitTitle(g,e)||'当前选择'}${profile ? ` · ${profile.category}` : ''}</span><strong>${name}</strong><span class="selection-health">${selectionStatus(e)}</span>${profile ? `<span class="equipment-detail" title="${profile.description}">${profile.description}${inCover(g.map, e) ? ' · 掩体内' : ''}</span>` : ''}${e.kind === 'building' ? actions : unitActions}`;
     if(fuelProfile(g,e)){
       const ammo=UNITS[e.type].ammo;
       panel.insertAdjacentHTML('beforeend',`<div class="fuel-readout"><div><span>动力 <b>${Math.ceil(e.fuel)}%</b></span><progress aria-label="动力余量" max="100" value="${e.fuel}"></progress></div><div><span>弹药 <b>${ammo?`${e.ammo}/${ammo}`:'无武装'}</b></span>${ammo?`<progress aria-label="弹药余量" max="${ammo}" value="${e.ammo}"></progress>`:''}</div><small>${fuelStatus(g,e)||'动力与弹药独立消耗'}${FUEL_SUPPORT[e.type]?` · 供油库存 ${Math.floor(e.fuelStock)}/${FUEL_SUPPORT[e.type].stock}${e.type==='supplyShip'?` · 弹药库存 ${Math.floor(e.ammoStock)}/90`:''}`:''}</small></div>`);
@@ -1262,7 +1266,7 @@ function showCampaignResult(g,winner){
  showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
-function restartBattle() { if(state.game?.convoy?.run)return startOperation({convoyRun:true}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
+function restartBattle() { if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
 
 function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
@@ -1270,8 +1274,8 @@ function showResult(winner) {
   operations.review(game);
   if(game.convoy?.run){
     gameAudio.say(win?'victory':'defeat');
-    showModal(win?'护航完成':'航线失守',operations.result(game)+battleReportHTML(game),
-      '<button class="primary-btn" data-modal="restart">再试一次</button><button class="secondary-btn" data-modal="menu">返回主界面</button>','雪松桥护航');
+    showModal(game.weekly?(win?'本周挑战完成':'挑战未完成'):(win?'护航完成':'航线失守'),operations.result(game)+battleReportHTML(game),
+      '<button class="primary-btn" data-modal="restart">再试一次</button><button class="secondary-btn" data-modal="menu">返回主界面</button>',game.weekly?weekStatus(game).rule.name:'雪松桥护航');
     state.keys.clear();return;
   }
   if(game.campaign){showCampaignResult(game,winner);state.keys.clear();return;}

@@ -1,3 +1,4 @@
+import { earnMerit } from './regiment.js';
 import { UNITS } from './data.js';
 import { commandEnabled } from './command-doctrines.js';
 import { missionFuelNeed, unitMissionReady } from './joint-operations.js';
@@ -156,6 +157,7 @@ export function noteConvoyDelivery(g,ship) {
 function finishShipment(g,value) {
   const c=g.convoy;
   const escorted=c.task?.members.filter(m=>g.getEntity(m.id)?.hp>0).map(m=>m.id)||[];
+  if(value&&g.time-c.task?.since>=6)for(const id of escorted)earnMerit(g,g.getEntity(id),40);
   c.history.push({id:c.shipId,time:g.time,value,escorted});
   if(c.history.length>8)c.history.shift();
   if(c.run)c.run[value?'delivered':'lost']++;

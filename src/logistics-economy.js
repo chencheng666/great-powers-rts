@@ -198,6 +198,7 @@ export const logisticsEconomy = {
       if (control.receipts.includes(f.batch) || control.lostBatches.includes(f.batch)) { f.value = 0; f.phase = 'outbound'; return; }
       control.receipts.push(f.batch);
     }
+    if (!sea && u.owner===0 && this.weekly && f.value===720) this.weekly.air++;
     if (sea && u.owner===0) this.noteConvoyDelivery?.(u);
     const points = this.relay ? recordRelayDelivery(this, u.owner, sea, f.value) : 0;
     this.players[u.owner].credits += f.value;

@@ -279,7 +279,7 @@ export const modernCombat = {
       else if (p.returning) this.finishProjectile(p, false);
       else {
         const hit = entity => {
-          const record = { target: entity, amount: p.amount, side: p.owner, stun: 0 };
+          const record = { target: entity, amount: p.amount, side: p.owner, sourceId:p.sourceId, stun: 0 };
           if (this.collectingHits) this.pendingHits.push(record); else this.applyHit(record);
         };
         if (['ballistic', 'rocket', 'bomb'].includes(p.kind)) {
@@ -287,7 +287,7 @@ export const modernCombat = {
             if (this.isAlly(entity.owner,p.owner) || !alive(entity) || entity.kind === 'unit' && (UNITS[entity.type].tags.includes('submerged') || UNITS[entity.type].tags.includes('air') && !this.aircraftGrounded(entity))) continue;
             const gap = distance(entity, { x: p.toX, y: p.toY });
             if (gap <= (p.kind === 'ballistic' ? 105 : p.kind === 'bomb' ? UNITS.bomber.splash : 65)) {
-              const record = { target: entity, amount: p.amount * (1 - gap / (p.kind==='ballistic'?175:100)), side: p.owner, stun: 0 };
+              const record = { target: entity, amount: p.amount * (1 - gap / (p.kind==='ballistic'?175:100)), side: p.owner, sourceId:p.sourceId, stun: 0 };
               if (this.collectingHits) this.pendingHits.push(record); else this.applyHit(record);
             }
           }

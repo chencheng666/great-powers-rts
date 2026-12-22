@@ -1,3 +1,5 @@
+import { regimentHTML, assignRegiment, grade } from './regiment.js';
+import { weekNumber, weeklyRule, weekStatus, bestWeek } from './weekly.js';
 import { UNITS } from './data.js';
 import { ActionReplay, mountReplay, clockText } from './action-replay.js';
 import { canEscort, orderEscort, cancelEscort, convoyForecast, escortPlan, ESCORT_NAMES, ESCORT_LIMIT } from './convoy-command.js';
@@ -19,6 +21,15 @@ function routeLine(g,sea) {
     <small>${eta===null?'恢复后重新估算':'预计 '+eta+' 秒后到账'}</small></span>${point(cargo?.id||home.id,cargo?'跟进':'定位')}</div>`;
 }
 
+function weekCard() {
+  const n=weekNumber(),rule=weeklyRule(n);
+  if(!rule)return '';
+  let best=null;
+  try{best=bestWeek(n,localStorage);}catch{}
+  return `<button data-ops="week" class="ops-card is-week"><small>每周挑战　／　${rule.from} 起</small>
+    <b>${rule.name}</b><span>${rule.brief} ${best?'本机最佳 '+clockText(best):'限时 3 分钟'}</span></button>`;
+}
+
 function convoyHTML(g) {
   const c=g.convoy, r=c?.run, task=c?.task;
   const order = task ? task.members.map(m=>({...m,unit:g.getEntity(m.id)})) : escortPlan(g);
@@ -27,8 +38,9 @@ function convoyHTML(g) {
     <span>${ESCORT_NAMES[role]}<small>${UNITS[u.type].name}${u.owner?' · 友方 '+(u.owner+1):''}</small></span>
     <span>${task?'耐久 '+strength(u)+'%':seconds+' 秒到位'}<small>${u.fuel==null?'步行':Math.floor(u.fuel)+'% 油'+(fuel?' / 需 '+fuel+'%':'')}</small></span></label>`:
     `<div class="ops-team unavailable">${ESCORT_NAMES[role]}<small>${role==='ally'?'队友忙于防守或距离较远':'暂无空闲单位'}</small></div>`).join('');
-  return `<div class="ops-split"><div><h3>${r?'雪松桥护航':'运输预测'}</h3>
-    ${r?`<p>在三分钟内保住港口和指挥中心，让三艘货船中至少两艘卸货。每班都要重新安排护航。</p>
+  return `<div class="ops-split"><div><h3>${g.weekly?weekStatus(g).rule.name:r?'雪松桥护航':'运输预测'}</h3>
+    ${g.weekly?`<p>守住港口和指挥中心。${weekStatus(g).rule.brief}</p><div class="ops-stats">${weekStatus(g).text}　${clockText(180-g.time)}</div>
+    <footer>${weekStatus(g).rule.hold?btn('pass','定位山口'):weekStatus(g).rule.oil?btn('oil','下一座油井'):''}${btn('engineer','选中工程师')}</footer>`:r?`<p>在三分钟内保住港口和指挥中心，让三艘货船中至少两艘卸货。每班都要重新安排护航。</p>
     <div class="ops-stats"><b>${r.delivered} / 2 已到</b><span>${r.lost} 损失</span><span>剩 ${clockText(Math.max(0,ESCORT_LIMIT-g.time))}</span></div>`:''}
     ${routeLine(g,true)}${routeLine(g,false)}
     <p>按直线航程和卸货进度估算。绕行、排队、遇袭都会延迟到账。</p>
@@ -79,14 +91,15 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
     tab=which;
     message.textContent='';
     title.textContent=session?(g.running?'联合指挥':'作战复盘'):'战区行动';
-    const tabs=session?[...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),['replay','最近 30 秒']]:[];
+    const tabs=session?[...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),...(g.running&&!g.online&&!g.map.future?[['regiment','荣誉军团']]:[]),['replay','最近 30 秒']]:[];
     nav.innerHTML=tabs.map(([key,text])=>btn(key,text,which===key)).join('');
     root.querySelector('.ops-mark').textContent=session?g.online?'联机进行中 · 不暂停':g.running?'指挥时间已暂停':'任务记录':'大国崛起　／　特别行动';
     if(which==='hub'){
       view.innerHTML=`<div class="ops-tiles"><button data-ops="start-convoy" class="ops-card is-sea">
-      <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button></div>`;
+      <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button>${weekCard()}</div>`;
     }else if(which==='convoy')view.innerHTML=convoyHTML(g);
     else if(which==='fleet')view.innerHTML=fleetHTML(g);
+    else if(which==='regiment')view.innerHTML=regimentHTML(g);
     else if(which==='replay')releaseView=mountReplay(view,replay,state.renderer,g);
     view.scrollTop=0;
     root.scrollTop=0;
@@ -110,10 +123,14 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
     const b=e.target.closest('button'); if(!b||b.disabled)return;
     const g=state.game,key=b.dataset.ops;
     if(key==='close')return close();
-    if(['hub','convoy','fleet','replay'].includes(key))return open(key);
+    if(['hub','convoy','fleet','regiment','replay'].includes(key))return open(key);
+    if(key==='week'){close();return start({convoyRun:true,week:weekNumber()});}
     if(key==='start-convoy'){close();return start({convoyRun:true});}
     if(!session||!g)return;
-    if(b.dataset.focusId)return focus(g.getEntity(+b.dataset.focusId),tab==='fleet');
+    if(b.dataset.focusId)return focus(g.getEntity(+b.dataset.focusId),tab==='fleet'||tab==='regiment');
+    if(key==='pass')return focus(g.beacons.find(s=>s.id==='snow-pass'));
+    if(key==='oil')return focus(g.oil.find(s=>s.owner!==0));
+    if(key==='engineer')return focus(g.activeUnits(0,'engineer')[0],true);
     if(key==='port')return focus(g.ownedBuildings(0,'dock')[0]);
     if(key==='chase'){
       const cargo=convoyForecast(g)?.cargo;
@@ -121,6 +138,16 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
       return;
     }
     action(()=>{
+      if(key==='assign'||key==='unassign'){
+        const number=Number(view.querySelector('#reg-number').value);
+        if(key==='assign'&&(!Number.isInteger(number)||number<1||number>99)){message.textContent='请输入 1 至 99 的整数';return;}
+        const n=assignRegiment(g,key==='assign'?number:0);open('regiment');
+        message.textContent=n?'已更新 '+n+' 个单位的番号':'请先在地图上选择部队';
+      }
+      if(b.dataset.group){
+        const units=g.activeUnits(0).filter(u=>u.regiment===Number(b.dataset.group));
+        if(units.length){g.selected=units.map(u=>u.id);focus(units[0]);}
+      }
       if(key==='send'){
         const roles=Array.from(view.querySelectorAll('input:checked'),box=>box.value);
         if(!orderEscort(g,roles)){message.textContent='请至少勾选一支可用部队';return;}
@@ -145,7 +172,7 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
   function board() {
     const g=state.game;
     if(!g||!g.running||planning()||!document.getElementById('modal').classList.contains('hidden'))return;
-    open(canEscort(g)?'convoy':g.map.water&&!g.online?'fleet':'replay');
+    open(canEscort(g)?'convoy':g.map.water&&!g.online?'fleet':!g.online&&!g.map.future?'regiment':'replay');
   }
   entry.onclick=()=>open('hub');
   hud.onclick=board;
@@ -156,7 +183,7 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
     hud.hidden=!g.running||!!state.renderer?.field||planning();
     if(hud.hidden)return;
     const r=g.convoy?.run;
-    const short=r?`护航 ${r.delivered}/2 · ${clockText(Math.max(0,ESCORT_LIMIT-g.time))}`:canEscort(g)?'联合指挥':'战区';
+    const short=g.weekly?weekStatus(g).rule.name+' · '+clockText(180-g.time):r?`护航 ${r.delivered}/2 · ${clockText(Math.max(0,ESCORT_LIMIT-g.time))}`:canEscort(g)?'联合指挥':'战区';
     const f=r&&convoyForecast(g);
     const detail=f?(f.cargo&&!g.convoy.task?'待护航':f.reason||f.status):'';
     const text=short+(detail?'　'+detail:'');
@@ -171,7 +198,16 @@ export function operationsUI(state,{start,toast,refresh,planning,candidateMode})
     review(g){replay.record(g,true);hud.hidden=true;},
     result(g){
       const r=g.convoy?.run;
-      return (r?`<p>雪松桥护航 · 已抵港 ${r.delivered} 艘，损失 ${r.lost} 艘。海运到账 ${g.logistics[0].seaDelivered||0} 资金。</p>`:'')+
+      let extra='';
+      if(g.weekly){
+        const {rule,text}=weekStatus(g);
+        let best;
+        try{best=bestWeek(rule.n,localStorage,g.winner===0?g.time:0);}catch{}
+        extra=`<p>${text}　用时 ${clockText(g.time)}${best?'　本机最佳 '+clockText(best):''}</p>`;
+      }
+      const vets=g.activeUnits(0).filter(u=>grade(u)>=2).length;
+      if(vets)extra+=`<p>${vets} 名老兵和精锐存活至战斗结束。</p>`;
+      return extra+(r&&!g.weekly?`<p>雪松桥护航 · 已抵港 ${r.delivered} 艘，损失 ${r.lost} 艘。海运到账 ${g.logistics[0].seaDelivered||0} 资金。</p>`:'')+
         '<button class="secondary-btn" data-ops-replay>复盘最近 30 秒</button>';
     }
   };

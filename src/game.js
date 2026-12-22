@@ -1,3 +1,5 @@
+import { earnMerit, veteranFactor } from './regiment.js';
+import { beginWeek, checkWeek } from './weekly.js';
 import { initConvoyRun, overrideEscort, tickEscort, checkConvoyRun, noteConvoyLaunch, noteConvoyDelivery } from './convoy-command.js';
 import { newRelay, planRelayFreight, checkRelay } from './tidal-relay.js';
 import { SKIRMISH_LAYOUTS, skirmishSeats, alliedSeats, queueEquipment, startProduction } from './skirmish.js';
@@ -86,7 +88,7 @@ export class Game {
       this.relay = newRelay();
     }
     if (options.convoyRun && !options.multiplayer && !options.campaignId && !options.challengeId && !relay) {
-      options = {convoyRun:true, mapId:'snowtosea', skirmishLayout:'duel', victoryMode:'control', difficulty:'standard', strategicEnabled:false};
+      options = {convoyRun:true, week:options.week, mapId:'snowtosea', skirmishLayout:'duel', victoryMode:'control', difficulty:'standard', strategicEnabled:false};
     }
     this.events = events;
     this.multiplayer = !!options.multiplayer;
@@ -162,6 +164,7 @@ export class Game {
     if (options.sandbox && !this.challenge && !this.multiplayer && this.playerCount === 2) applySandbox(this, options.sandbox);
     this.initSnowCampaign(options.campaignId);
     if (options.convoyRun && !this.multiplayer && !this.challenge && !this.campaign) initConvoyRun(this);
+    if(this.convoy?.run)beginWeek(this,options.week);
     this.updateFog();
   }
 
@@ -207,6 +210,7 @@ export class Game {
     game.battleStats = copy.state.battleStats || createBattleStats(game.time,game.playerCount);
     game.battleStats.unitLosses ||= createLossBreakdown(game.time,game.playerCount);
     game.challenge = copy.state.challenge;
+    if (copy.state.weekly) game.weekly = copy.state.weekly;
     if (copy.state.convoy) game.convoy = copy.state.convoy;
     if (copy.state.relay) game.relay = copy.state.relay;
     game.sandbox = copy.config.sandbox ? { ...copy.config.sandbox } : null;
@@ -1248,7 +1252,7 @@ export class Game {
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && target.kind === 'building') amount *= 1.15;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && u.type === 'aa' && targetTags.includes('air')) amount *= 0.88;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'middleeast' && u.type === 'tank') amount *= 0.9;
-    return amount * tacticalDamage(this.map, u, target)*doctrineFactor(this,u,'damage');
+    return amount * tacticalDamage(this.map, u, target)*doctrineFactor(this,u,'damage')*veteranFactor(this,u);
   }
 
   fire(source, target, amount, style) {
@@ -1280,13 +1284,13 @@ export class Game {
     this.effects.push({ type: 'hit', x: target.x, y: target.y, targetType: target.type, age: 0, duration: 0.42, owner: source.owner, style });
     const tags = target.kind === 'unit' ? UNITS[target.type].tags : [];
     const stun = source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'middleeast' && (tags.includes('drone') || tags.includes('vehicle')) ? 1.5 : 0;
-    const hit = { target, amount, side: source.owner, stun };
+    const hit = { target, amount, side: source.owner, sourceId: source.id, stun };
     if (this.collectingHits) this.pendingHits.push(hit);
     else this.applyHit(hit);
     if (source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'nato' && tags.includes('drone')) {
       for (const nearby of this.enemyUnits(source.owner,'drone')) {
         if (nearby.id === target.id || distance(nearby, target) > 72) continue;
-        const splash = { target: nearby, amount: amount * .36, side: source.owner, stun: 0 };
+        const splash = { sourceId: source.id, target: nearby, amount: amount * .36, side: source.owner, stun: 0 };
         if (this.collectingHits) this.pendingHits.push(splash);
         else this.applyHit(splash);
         this.effects.push({ type: 'hit', x: nearby.x, y: nearby.y, targetType: nearby.type, age: 0, duration: .3, owner: source.owner, style: 'aa' });
@@ -1298,7 +1302,12 @@ export class Game {
 
   applyHit(hit) {
     if (hit.target.hp <= 0) return;
+    const before=hit.target.hp;
     this.damage(hit.target, hit.amount, hit.side);
+    if(!this.multiplayer&&hit.sourceId&&before>hit.target.hp&&!this.isAlly(hit.side,hit.target.owner)){
+      const u=this.getEntity(hit.sourceId);
+      if(u?.owner===hit.side)earnMerit(this,u,Math.min(8,Math.ceil((before-hit.target.hp)/8))+(hit.target.hp<=0?14:0));
+    }
     if (hit.stun && hit.target.hp > 0) hit.target.stunUntil = Math.max(hit.target.stunUntil || 0, this.time + hit.stun);
   }
 
@@ -1928,6 +1937,7 @@ export class Game {
   }
 
   checkVictory(dt=0) {
+    if (this.weekly) return checkWeek(this,dt);
     if (this.convoy?.run) return checkConvoyRun(this);
     if (this.campaign) { this.updateSnowCampaign(dt); return; }
     if (this.challenge) { this.updateChallenge(dt); return; }

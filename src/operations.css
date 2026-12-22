@@ -47,6 +47,9 @@
 #operations .ops-card:before{content:'';position:absolute;z-index:-1;inset:0;background-image:linear-gradient(7deg,#05131efc 0%,#061922ba 39%,#0517230d),var(--image);background-size:cover;background-position:center;transition:transform .24s ease}
 #operations .ops-card:hover:before{transform:scale(1.05)}
 #operations .ops-card.is-sea{--image:url('../assets/official/frontline/river.webp')}
+#operations .ops-card.is-week{--image:url('../assets/official/frontline/cover.webp')}
+#operations .ops-reg{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#operations #reg-number{width:73px;accent-color:var(--ops-aqua)}
 #operations .ops-card b{font-size:23px;line-height:1.25}
 #operations .ops-card small{font-size:12px;letter-spacing:.09em;color:var(--ops-gold)}
 #operations .ops-card span{color:#d8ebed;font-size:14px}
