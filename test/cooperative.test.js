@@ -53,7 +53,17 @@ test('双人战役两条连接共享视野、指挥与三段任务，不泄露�
   send(old,{type:'join',code,faction:'china'});
   await wait(old,m=>m.type==='error');
   send(peer,{type:'join',code,faction:'nato'});
-  await wait(peer,m=>m.type==='room');
+  const joined=await wait(peer,m=>m.type==='room');
+  assert.deepEqual(joined.room.members.map(m=>m.faction),['china','china']);
+  send(peer,{type:'faction',faction:'nato'});
+  assert.match(JSON.stringify(await wait(peer,m=>m.type==='error')),/房主/);
+  send(peer,{type:'ready',ready:true});
+  await wait(host,m=>m.type==='room'&&m.room.members[1]?.ready);
+  send(host,{type:'faction',faction:'asia'});
+  const revised=await wait(peer,m=>m.type==='room'&&m.room.members[0].faction==='asia');
+  assert.ok(revised.room.members.every(m=>!m.ready&&m.faction==='asia'));
+  send(host,{type:'faction',faction:'china'});
+  await wait(host,m=>m.type==='room'&&m.room.members.every(m=>m?.faction==='china'));
   for(const client of [host,peer])send(client,{type:'ready',ready:true});
   await wait(host,m=>m.type==='room'&&m.room.members.every(m=>m?.ready));
   send(host,{type:'start'});

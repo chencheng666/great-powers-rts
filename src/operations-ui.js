@@ -108,7 +108,7 @@ export function operationsUI(state,{start,restore,online,toast,refresh,planning,
       <button data-ops="studio" class="ops-card is-editor"><small>玩家共创　／　编辑器</small><b>地图与任务</b><span>布置岩壁和掩体，设计任务，试打社区作品。</span></button>
       <button data-ops="start-convoy" class="ops-card is-sea">
       <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button>${weekCard()}
-      <button data-ops="online" class="ops-card is-coop"><small>战友集结　／　在线双人</small><b>山海守望</b><span>打开大厅，选择双人战役，发送六位房间码。</span></button>
+      <button data-ops="online" class="ops-card is-coop" ${location.protocol==='file:'?'disabled':''}><small>战友集结　／　在线双人</small><b>山海守望</b><span>${location.protocol==='file:'?'离线版可用挑战码比拼。双人合作请从官网进入。':'打开大厅，选择双人战役，发送六位房间码。'}</span></button>
       <button data-ops="code" class="ops-card is-code"><small>战友集结　／　单机</small><b>挑战码</b><span>复制本周题目，或接受战友的挑战。</span></button></div>`;
     }else if(which==='studio')releaseView=workshop.mount();
     else if(which==='mission')view.innerHTML=missionHTML(g);
@@ -261,7 +261,7 @@ export function operationsUI(state,{start,restore,online,toast,refresh,planning,
       if(fresh&&g.customMission)open('mission');
       if(fresh&&g.convoy?.run){const p=g.ownedBuildings(0,'dock')[0];state.renderer.centerOn(p.x,p.y);open('convoy');}
     },
-    review(g){replay.record(g,true);hud.hidden=true;},
+    review(g){close();replay.record(g,true);hud.hidden=true;},
     result(g){
       const r=g.convoy?.run;
       let extra=g.customMission?`<p>${g.map.name} · 用时 ${clockText(g.time)}　<button class="secondary-btn" data-work-copy>复制作品码</button></p>`:'';

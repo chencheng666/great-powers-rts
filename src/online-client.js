@@ -21,7 +21,7 @@ export class OnlineClient {
     document.querySelector('#player-name-btn').addEventListener('click',()=>this.editName());
     let name='';try{name=localStorage.getItem(key)||'';}catch{}
     this.name=name;this.renderName();
-    if(name && !isDesktop() && !isUtools())fetch(this.prefix+'/api/session').then(r=>r.ok?r.json():null).then(data=>{if(data?.user&&data.room?.code){this.coopAvailable=data.coopAvailable===true;this.user=data.user;this.room=data.room;this.connect().catch(()=>{});}}).catch(()=>{});
+    if(name && ['http:','https:'].includes(location.protocol) && !isDesktop() && !isUtools())fetch(this.prefix+'/api/session').then(r=>r.ok?r.json():null).then(data=>{if(data?.user&&data.room?.code){this.coopAvailable=data.coopAvailable===true;this.user=data.user;this.room=data.room;this.connect().catch(()=>{});}}).catch(()=>{});
   }
   renderName(){document.querySelector('#player-name').textContent=this.name||'指挥官';this.onIdentity?.(this.name);}
   editName(){this.nameDialog.querySelector('input').value=this.name||'';this.nameDialog.querySelector('[role=alert]').textContent='';if(!this.nameDialog.open)this.nameDialog.showModal();}
@@ -31,7 +31,7 @@ export class OnlineClient {
       const resume = !!(this.room || this.dialog.open);
       if(this.user){await this.session(name);this.resetConnection('昵称已更新');}
       this.name=name;try{localStorage.setItem(key,name);}catch{}this.renderName();this.nameDialog.close();
-      if(this.pendingOnline){this.pendingOnline=false;await this.open();}
+      if(this.pendingOnline){const mode=this.pendingOnline;this.pendingOnline=false;await this.open(mode);}
       else if(resume)await this.connect();
     }catch(e){this.nameDialog.querySelector('[role=alert]').textContent=e.message;}
   }
@@ -45,12 +45,12 @@ export class OnlineClient {
     if(!data?.user?.id)throw new Error('此地址没有可用的对战服务，请打开在线试玩或局域网服务地址');
     this.coopAvailable=data.coopAvailable===true;this.user=data.user;return data;
   }
-  async open(){
+  async open(mode){
     if (isUtools()) { try { await openUtoolsLink('online'); } catch (error) { this.onNotice(error.message, true); } return; }
     if (isDesktop()) { await this.openDesktop(); return; }
-    if(!this.name){this.pendingOnline=true;this.editName();return;}
+    if(!this.name){this.pendingOnline=mode==='coop'?'coop':true;this.editName();return;}
     this.dialog.showModal();this.showError('');this.render();this.dialog.querySelector('#online-status').textContent='正在连接战区…';
-    try{const prefix=(candidatePath()||this.config().mapId==='sixfront')?'/candidate':'';if(prefix!==this.prefix){if(this.room)throw new Error('切换战区前请先退出当前房间');this.resetConnection('切换战区');this.prefix=prefix;this.expectedProtocol=prefix?SIX_PROTOCOL_VERSION:PROTOCOL_VERSION;}this.candidateControls();await this.session();await this.connect();this.render();}catch(e){if(e.name!=='AbortError')this.showError(e.message);this.render();}
+    try{const prefix=(candidatePath()||(mode!=='coop'&&this.config().mapId==='sixfront'))?'/candidate':'';if(prefix!==this.prefix){if(this.room)throw new Error('切换战区前请先退出当前房间');this.resetConnection('切换战区');this.prefix=prefix;this.expectedProtocol=prefix?SIX_PROTOCOL_VERSION:PROTOCOL_VERSION;}this.candidateControls();await this.session();await this.connect();this.render();}catch(e){if(e.name!=='AbortError')this.showError(e.message);this.render();}
   }
   async openDesktop(){
     if(this.desktopOpening)return;
@@ -112,7 +112,7 @@ export class OnlineClient {
         }
         else if(m.type==='room'){this.room=m.room;this.render();}
         else if(m.type==='battle'){this.room=m.room;this.latest=m;this.spectating=!!m.spectator;this.inBattle=true;this.dialog.close();await this.onBattle(m);}
-        else if(m.type==='snapshot'){this.room=m.room;this.latest=m;this.onSnapshot(m);this.onStatus(m.view.paused?'等待对手重连':'联网对战');}
+        else if(m.type==='snapshot'){this.room=m.room;this.latest=m;this.onSnapshot(m);this.onStatus(m.config?.coop?(m.view.paused?'等待队友重连':'双人合作'):(m.view.paused?'等待对手重连':'联网对战'));}
         else if(m.type==='error'){this.showError(m.message);this.onNotice(m.message,true);}
         else if(m.type==='ack'){if(!m.ok)this.onNotice('指令未执行，请检查条件或重新选择目标',true);else this.onAck?.(m.action);}
       };
@@ -201,6 +201,10 @@ export class OnlineClient {
     this.dialog.querySelectorAll('[data-online=create],[data-online=join]').forEach(b=>b.disabled=!connected);
     const coopButton=this.dialog.querySelector('[data-online=cooperate]');
     if(coopButton){coopButton.hidden=!!this.prefix||!this.coopAvailable;coopButton.disabled=!connected;}
+    if(!this.prefix){
+      const title=this.dialog.querySelector('h2');
+      if(title)title.textContent=hasRoom?(r.config.coop?'双人战役':'双人对战'):(this.coopAvailable?'双人对战与合作':'双人对战');
+    }
     if(!hasRoom)return;
     this.dialog.querySelector('#room-code').textContent=r.code;
     this.dialog.querySelector('#room-map').textContent=`${MAPS[r.config.mapId].name} · ${VICTORY_MODES[r.config.victoryMode].name}${r.config.nuclearEnabled?' · 核威慑已启用（双方须确认）':' · 常规规则'}${this.prefix?' · 实验模式 · 每席上限40（含排队/生产中）':''}`;

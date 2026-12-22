@@ -239,7 +239,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
           if (r.config.coop&&!supportsCoop) throw Error('双人战役需要刷新网页或更新客户端');
           if (MAPS[r.config.mapId].combinedArms && !supportsCombinedMap) throw new Error('山海会战需要刷新网页或更新客户端');
           if (!Object.hasOwn(FACTIONS,msg.faction)) throw new Error('阵营无效');
-          side=r.members.findIndex(m=>!m); r.members[side]={ user,faction:msg.faction,ready:false,seat:side,controlType:'human' }; r.expires=now+600000; roomNotice(r);
+          side=r.members.findIndex(m=>!m); r.members[side]={ user,faction:r.config.coop?r.members[r.host].faction:msg.faction,ready:false,seat:side,controlType:'human' }; r.expires=now+600000; roomNotice(r);
         } else if(msg.type==='observe'&&maxPlayers===6){
           if(r&&!r.game?.players[side]?.eliminated&&!r.spectators?.has(user.id))throw new Error('参战者不能切换他人视角');
           const target=rooms.get(String(msg.code));if(!target?.game||!target.allowSpectators||target.spectators.size>=8&&!target.spectators.has(user.id)||!Number.isInteger(msg.follow)||msg.follow<0||msg.follow>=6)throw new Error('观战不可用');
@@ -254,7 +254,14 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
         } else if(r.spectators.has(user.id))throw new Error('观战者不能控制战局');
         else if (msg.type === 'ready' || msg.type === 'faction') {
           if (r.game) throw new Error('已经开战，不能修改部署');
-          if (msg.type === 'faction') { if (!Object.hasOwn(FACTIONS,msg.faction)) throw new Error('阵营无效'); r.members[side].faction=msg.faction; r.members[side].ready=false; }
+          if (msg.type === 'faction') {
+            if (!Object.hasOwn(FACTIONS,msg.faction)) throw new Error('阵营无效');
+            if(r.config.coop && side!==r.host)throw new Error('合作局由房主选择阵营');
+            // 房主调整阵营后，双方都要重新确认。
+            for(const member of r.config.coop?r.members:[r.members[side]]){
+              if(member){member.faction=msg.faction;member.ready=false;}
+            }
+          }
           else {if(msg.ready===true&&r.config.nuclearEnabled&&msg.nuclearConsent!==true)throw new Error('请明确确认核威慑规则后准备');r.members[side].nuclearConsent=msg.nuclearConsent===true;r.members[side].ready=msg.ready === true;}
           r.expires=now+600000; roomNotice(r);
         } else if (msg.type === 'start') {

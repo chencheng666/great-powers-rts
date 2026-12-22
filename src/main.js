@@ -618,7 +618,7 @@ const frontline = frontlineUI(state,{
   stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
-const operations = operationsUI(state,{start:startOperation,restore:startGame,online:()=>onlineClient.open(),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
+const operations = operationsUI(state,{start:startOperation,restore:startGame,online:()=>onlineClient.open('coop'),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
 
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
 
@@ -1053,6 +1053,11 @@ async function exportProgress() {
 }
 
 function requestMainMenu() {
+  if(state.game?.running && state.game.coop){
+    showModal('结束双人战役','<p>退出后，你和队友的战役都会结束。双方的对战胜负记录保持不变。</p>',
+      '<button class="primary-btn" data-modal="resume">继续作战</button><button class="secondary-btn" data-modal="online-leave">结束合作并返回</button>');
+    return;
+  }
   if(state.game?.online&&state.game.running){showModal('退出联网对战','<p>退出将判定本局认输。战斗仍在继续。</p>','<button class="primary-btn" data-modal="resume">继续作战</button><button class="secondary-btn" data-modal="online-leave">认输并返回</button>');return;}
   if (!state.game?.running) { returnToMenu(); return; }
   state.game.paused = true; state.keys.clear(); gameAudio.setPaused(true);
@@ -1807,12 +1812,14 @@ const onlineClient=new OnlineClient({
   },
   onBattle:async payload=>{
     if(state.game?.online&&state.game.battleId===payload.config.battleId){state.game.apply(payload);return;}
+    // 从官网入口刷新时，恢复中的房间优先于战区入口。
+    operations.close();
     await startGame(null,payload);
     if(state.game?.online&&onlineClient.latest?.config.battleId===state.game.battleId)state.game.apply(onlineClient.latest);
   },
   onSnapshot:payload=>{if(state.game?.online&&state.game.battleId===payload.config.battleId)state.game.apply(payload);},
   onStatus:(message,event)=>{if(event==='socket-disconnected')playerTelemetry.error('network', 'NetworkError code:socket-disconnected');if(state.game?.online)$('#battle-status').textContent=message;},
-  onInterrupted:()=>{if(state.game?.online){state.game.running=false;showModal('战局已取消','<p>服务器维护或房间已过期，本局未记录胜负。</p>','<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button>');}}
+  onInterrupted:()=>{if(state.game?.online){operations.close();state.game.running=false;showModal('战局已取消','<p>服务器维护或房间已过期，本局未记录胜负。</p>','<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button>');}}
 });
 drawFactionPicker();
 const deploymentIds = candidateMode ? ['sixfront'] : [...MAIN_MAPS, 'commanderTrial'];
