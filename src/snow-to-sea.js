@@ -1,3 +1,4 @@
+import { localWeather } from './weather-front.js';
 import { islandDistance, islandIndex } from './island-map.js';
 
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -87,8 +88,8 @@ export function snowSurface(map, x, y) {
   return {height,distance,snow,desert,wetland,forest,biome};
 }
 export function snowEnvironment(map,x,y,time=0) {
-  const s=snowSurface(map,x,y),front=.42+.3*Math.sin(time/95+x/3100),snow=s.snow*front,rain=(1-s.snow)*(1-s.desert)*front*.65;
-  return {...s,snowfall:snow,rain,wind:.25+.2*Math.sin(time/37),surf:clamp(1-Math.abs(s.distance)/350)*(y>4300?1:.2)};
+  const s=snowSurface(map,x,y);
+  return {...s,...localWeather(map,x,y,time,s),surf:clamp(1-Math.abs(s.distance)/350)*(y>4300?1:.2)};
 }
 export function snowColor(s) {
   if(s.distance<0)return [35,83,102];

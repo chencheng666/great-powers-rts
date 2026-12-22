@@ -1,3 +1,4 @@
+import { localWeather } from './weather-front.js';
 import { landscapeDetail } from './terrain-materials.js';
 import * as THREE from 'three';
 import { snowEnvironment } from './snow-to-sea.js';
@@ -19,7 +20,8 @@ export function updateDaylight(view) {
   if (view.skyTime === undefined || game.time - view.skyTime >= .2 || game.time < view.skyTime ||
       Math.abs(center.x - view.skyX) + Math.abs(center.y - view.skyY) > 160) {
     const position = solarPosition(game.time, !!game.relay);
-    const air = game.map.snowToSea && snowEnvironment(game.map, center.x, center.y, game.time);
+    const air = game.map.snowToSea ? snowEnvironment(game.map, center.x, center.y, game.time) : localWeather(game.map,center.x,center.y,game.time);
+    view.weather=air;
     const cloud = air ? Math.min(.76, air.rain + air.snowfall) : .09;
     view.cloudAmount = cloud;
     view.skyTime = game.time;

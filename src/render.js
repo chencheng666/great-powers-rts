@@ -9,7 +9,8 @@ import { fuelProfile, fuelStatus, FUEL } from './fuel-rules.js';
 import { frontlineEnabled } from './frontline-rules.js';
 import { TreeContactGrid, trailSamples, groundContact, gradeResourceSites } from './terrain-contact.js';
 import { createFrontlinePiers, createDeliveryCanopy } from './frontline-presentation.js';
-import { cargoOverRidge, snowSurface, snowEnvironment, snowElevation, snowBridge, riverBanks } from './snow-to-sea.js';
+import { drawFront, vesselMotion, wetGroundMotion, localWeather } from './weather-front.js';
+import { cargoOverRidge, snowSurface, snowElevation, snowBridge, riverBanks } from './snow-to-sea.js';
 import { carrierDeckPose } from './carrier-deck.js';
 import { carrierSlots } from './carrier-operations.js';
 import { createCarrierParkedAircraft } from './carrier-deck-aircraft.js';
@@ -1463,7 +1464,12 @@ export class Renderer {
         if (!this.game.map.future && AIRCRAFT_LENGTHS[entity.type] && !entity.embarkedIn && (this.game.aircraftGrounded(entity) || entity.type === 'airlift' && !moving && this.game.transportGrounded(entity))) height = aircraftGroundHeight(this.game, entity, entry, ground);
         else if (tags.includes('ship')) {
           const wave=oceanWavePose(entity.x,entity.y,this.game.time,Math.max(0,-coastDistance(this.game.map,entity.x,entity.y)));
-          height=2+wave.height;if(!tags.includes('submerged')){entry.model.rotation.x=wave.roll*.65;entry.model.rotation.z=wave.pitch*.65;}
+          height=2+wave.height;
+          if(!tags.includes('submerged')){
+            const pose=vesselMotion(wave,entry.heading,entity.angle-entry.heading,animation.speed,this.weather,
+              ['carrier','containerShip','amphibious','supplyShip'].includes(entity.type));
+            entry.model.rotation.x=pose.roll;entry.model.rotation.z=pose.pitch;
+          }
         }
         if (entry.submergedMaterials) {
           const pose = submarinePose(this.game, entity, now); height = pose.height;
@@ -1515,6 +1521,7 @@ export class Renderer {
         if (entry.barrel) animateIdleGun(entry, animation, dt);
         if (entry.upperBody) {
           entry.upperBody.rotation.y = clamp(Math.atan2(Math.sin(entry.heading - animation.turret), Math.cos(entry.heading - animation.turret)), -1.1, 1.1);
+          wetGroundMotion(animation,this.weather,entity.angle,dt);
           updatePersonnelPosture(entry, animation, entity, this.game, dt, animation.aiming);
           sampleFooting(entry, this.sampleGround, detail.near.has(entity.id) || this.field?.id === entity.id);
         }
@@ -1638,7 +1645,7 @@ export class Renderer {
         else queueShip(ships, entry, UNITS[entity.type].speed, this.field?.id === entity.id, this.game.time);
       } else if (entity.kind === 'unit' && moving && this.game.time >= entry.trailAt && this.trails.length < 100 &&
           !UNITS[entity.type].tags.some(t => ['air', 'infantry', 'ship', 'submerged'].includes(t))) {
-        this.smokeField.emit({x:entity.x-Math.cos(entity.angle)*16,y:height+2,z:entity.y-Math.sin(entity.angle)*16,size:7,life:1.6,density:.2,rise:2,wind:.6,color:this.game.map.climate==='cold'?[.53,.57,.57]:[.43,.35,.24],start:this.game.time});
+        this.smokeField.emit({x:entity.x-Math.cos(entity.angle)*16,y:height+2,z:entity.y-Math.sin(entity.angle)*16,size:7,life:1.6-(this.weather?.rain||0),density:.2,rise:2,wind:.6+(this.weather?.wind||0),color:this.weather?.rain>.28?[.36,.42,.44]:this.game.map.climate==='cold'||this.weather?.snowfall>.21?[.68,.75,.78]:[.43,.35,.24],start:this.game.time});
         entry.trailAt = this.game.time + .22;
       }
       if (entity.kind === 'unit') this.updateTerrainContact(entry, visible);
@@ -1687,7 +1694,7 @@ export class Renderer {
     const material = this.track(new THREE.MeshBasicMaterial({ map: texture, color: '#31362d', transparent: true, opacity: .16, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
     this.trackMesh = new THREE.InstancedMesh(geometry, material, 600); this.trackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.trackMesh.frustumCulled = false; this.trackMesh.count = 0;
     this.trackMarks = []; this.trackCursor = 0; this.scene.add(this.trackMesh); this.trackDummy = new THREE.Object3D();
-    if (!this.game.map.snowToSea) return;
+    if (this.game.map.future) return;
     const sole=makeCanvas(32,64), brush=sole.getContext('2d');
     brush.fillStyle='#bcbcbc';
     brush.beginPath(); brush.ellipse(16,18,10,15,0,0,TAU); brush.ellipse(16,47,7,10,0,0,TAU); brush.fill();
@@ -1708,7 +1715,13 @@ export class Renderer {
     const end={x:u.x,y:u.y,time:this.game.time};
     if (this.footMesh && tags.includes('infantry')) {
       for (const mark of trailSamples(entry,end,8)) {
-        if (snowBridge(this.game.map,mark.x,mark.y) || snowSurface(this.game.map,mark.x,mark.y).snow<.50) continue;
+        const map=this.game.map;
+        if(map.snowToSea&&snowBridge(map,mark.x,mark.y))continue;
+        const surface=map.snowToSea?snowSurface(map,mark.x,mark.y):null;
+        const snow=surface?surface.snow>.5:map.climate==='cold';
+        const weather=localWeather(map,mark.x,mark.y,this.game.time,surface);
+        if(!snow&&weather.rain<.42)continue;
+        mark.life=snow?31-11*weather.snowfall:11-5*weather.rain;
         this.footMarks[this.footCursor]=mark;this.footCursor=(this.footCursor+1)%this.footMesh.instanceMatrix.count;
       }
     } else if (['tank','elite'].includes(u.type)) {
@@ -1751,11 +1764,11 @@ export class Renderer {
     let prints=0;
     for (const mark of this.footMarks) {
       const age=this.game.time-mark.start;
-      if(age>31||!this.game.isVisibleFor(0,mark.x,mark.y))continue;
+      if(age>mark.life||!this.game.isVisibleFor(0,mark.x,mark.y))continue;
       const dummy=this.trackDummy, height=this.elevation(mark.x,mark.y);
       dummy.position.set(mark.x,height+.26,mark.y);
       dummy.rotation.set(0,Math.PI/2-mark.heading,0);
-      const fade=Math.min(1,(31-age)/8);
+      const fade=Math.min(1,(mark.life-age)/Math.min(8,mark.life*.55));
       dummy.scale.set(4.8*fade,1,8.4*fade);dummy.updateMatrix();
       this.footMesh.setMatrixAt(prints++,dummy.matrix);
     }
@@ -1938,12 +1951,7 @@ export class Renderer {
     if(this.terrainMesh?.material.userData.landscapeUniforms?.geoTime)this.terrainMesh.material.userData.landscapeUniforms.geoTime.value=this.game.time;
     const ctx = this.overlay; ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
     this.bridgeShips = bridgeShipMarkers(this);
-    if(this.game.map.snowToSea){
-      const weather=snowEnvironment(this.game.map,this.center.x,this.center.y,this.game.time),snow=weather.snowfall>.12;
-      ctx.save();ctx.strokeStyle=snow?'#e7f3f55c':'#bad4e02c';ctx.fillStyle='#edf5f680';ctx.lineWidth=1;
-      const count=Math.round((snow?100:120)*(snow?weather.snowfall:weather.rain));
-      for(let i=0;i<count;i++){const t=this.game.time,x=(hash(i,107)*this.viewport.width+t*(snow?14:55))%this.viewport.width,y=(hash(i,109)*this.viewport.height+t*(snow?19:330))%this.viewport.height;ctx.beginPath();if(snow){ctx.arc(x,y,1+hash(i,113),0,TAU);ctx.fill();}else{ctx.moveTo(x,y);ctx.lineTo(x+4,y+13);ctx.stroke();}}ctx.restore();
-    }
+    drawFront(this,ctx);
     if (weatherState(this.game.map, this.game.time).phase === 'storm') {
       ctx.strokeStyle = '#a5d1e526'; ctx.lineWidth = 1;
       for (let i = 0; i < 12; i++) { const x = hash(i, 7) * this.viewport.width, y = (hash(i, 9) * this.viewport.height + this.game.time * 45) % this.viewport.height; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 30, y - 8); ctx.stroke(); }

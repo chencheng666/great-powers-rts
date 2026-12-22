@@ -1,3 +1,4 @@
+import { localWeather } from './weather-front.js';
 import { snowEnvironment } from './snow-to-sea.js';
 import { islandDistance } from './island-map.js';
 
@@ -14,6 +15,7 @@ function coastDistance(map, x, y) {
 
 export function ambientScene(map, {x, y}, time, field = false) {
   const env = map.snowToSea ? snowEnvironment(map, x, y, time) : null;
+  const front=env||localWeather(map,x,y,time);
   const distance = env?.distance ?? coastDistance(map, x, y);
   const edge = clamp(1 - Math.abs(distance) / 365);
   const beach = env?.surf ?? edge;
@@ -21,11 +23,11 @@ export function ambientScene(map, {x, y}, time, field = false) {
   const gust = .5 + .31 * Math.sin(time * .38 + y / 400) + .19 * Math.sin(time * .67);
   const presence = field ? 1.28 : .88;
   const surf = (beach * (.68 + .54 * swell) + clamp(-distance / 320) * .32) * presence;
-  const wind = presence * (.65 + gust * .46 + (env?.snow ?? 0) * .62 + (env?.wind ?? 0));
+  const wind = presence * (.65 + gust * .46 + (env?.snow ?? 0) * .62 + Math.abs(front.wind)*.74);
   return {
     wind: { gain: .044 * wind, frequency: 280 + gust * 180 + (env?.forest ?? 0) * 310 },
     surf: { gain: .115 * surf, frequency: 450 + swell * 350 + beach * 660 },
-    rain: { gain: (env && env.snowfall <= .12 ? env.rain : 0) * .085 * presence, frequency: 1750 + gust * 650 }
+    rain: { gain: (front.snowfall<=.12?front.rain:0) * .085 * presence, frequency: 1750 + gust * 650 }
   };
 }
 
@@ -65,7 +67,7 @@ export class SnowAmbience {
     }
     const names = ['wind'];
     if (map.water) names.push('surf');
-    if (map.snowToSea) names.push('rain');
+    if (map.snowToSea||map.world||map.water) names.push('rain');
     for (const name of names) {
       const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), gain = ctx.createGain();
       source.buffer = this.noise;
@@ -76,9 +78,10 @@ export class SnowAmbience {
       gain.gain.value = 0;
       source.connect(filter);
       filter.connect(gain);
-      gain.connect(this.output);
+      const pan=ctx.createStereoPanner?.();
+      if(pan){gain.connect(pan);pan.connect(this.output);}else gain.connect(this.output);
       source.start(0, this.layers.length * .71);
-      this.layers.push({ name, source, filter, gain });
+      this.layers.push({ name, source, filter, gain, pan });
     }
   }
 
@@ -92,7 +95,15 @@ export class SnowAmbience {
     this.nextUpdate = now + .2;
     const point = listener?.center ?? map.spawns?.[0] ?? { x: 0, y: 0 };
     const scene = ambientScene(map, point, game.time, !!listener?.field);
-    for (const { name, filter, gain } of this.layers) {
+    // 左右各采样一次地表，听见近岸拍浪和雨带从镜头的一侧移向另一侧。
+    const spread=listener?.field?75:240;
+    const axes=listener?.viewCamera?.matrixWorld?.elements;
+    const dx=(axes?.[0]??1)*spread,dy=(axes?.[2]??0)*spread;
+    const left=ambientScene(map,{x:point.x-dx,y:point.y-dy},game.time,!!listener?.field);
+    const right=ambientScene(map,{x:point.x+dx,y:point.y+dy},game.time,!!listener?.field);
+    for (const { name, filter, gain, pan } of this.layers) {
+      const balance=(right[name].gain-left[name].gain)/(.02+right[name].gain+left[name].gain);
+      pan?.pan.setTargetAtTime(.68*balance,now,.28);
       filter.frequency.setTargetAtTime(scene[name].frequency, now, .48);
       gain.gain.setTargetAtTime(scene[name].gain, now, .38);
     }
@@ -105,11 +116,11 @@ export class SnowAmbience {
   }
 
   stop() {
-    for (const { source, filter, gain } of this.layers) {
+    for (const { source, filter, gain, pan } of this.layers) {
       source.stop();
       source.disconnect();
       filter.disconnect();
-      gain.disconnect();
+      gain.disconnect();pan?.disconnect();
     }
     this.layers.length = 0;
     this.map = null;

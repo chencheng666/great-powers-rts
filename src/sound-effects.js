@@ -203,7 +203,7 @@ export class SoundEffects {
     }
     return this.buffers.get(key);
   }
-  play(style, { level = 1, pan = 0, owner = 0, phase = 'launch', preview = false } = {}) {
+  play(style, { level = 1, pan = 0, cutoff=20000, delay=0, owner = 0, phase = 'launch', preview = false } = {}) {
     if (!soundProfile(style) || level <= 0) return false;
     const now = this.context.currentTime, key = `${ALIASES[style] || style}:${phase}`;
     // 同类密集齐射合并，不再用一个全局时间戳吞掉其他武器或命中声。
@@ -222,10 +222,13 @@ export class SoundEffects {
     const variation = ((Math.imul(++this.shotSequence, 16807) >>> 0) % 101) / 100;
     source.buffer = buffer; source.playbackRate.value = .975 + variation * .05;
     gain.gain.value = Math.min(1, level) * (owner ? .65 : 1) * (.95 + variation * .05); panner.pan.value = pan;
-    source.connect(gain); gain.connect(panner); panner.connect(this.reverb?.output||this.bus);
+    const filter=cutoff<15000&&this.context.createBiquadFilter?.();
+    if(filter){filter.type='lowpass';filter.Q.value=.52;filter.frequency.value=cutoff;source.connect(filter);filter.connect(gain);}
+    else source.connect(gain);
+    gain.connect(panner);panner.connect(this.reverb?.output||this.bus);
     const voice = { priority, at: now, stop: () => { source.onended = null; source.stop(); cleanup(); } };
-    const cleanup = () => { source.disconnect(); gain.disconnect(); panner.disconnect(); this.voices.delete(voice); };
-    source.onended = cleanup; this.voices.add(voice); source.start(); return true;
+    const cleanup = () => { source.disconnect(); if(filter)filter.disconnect(); gain.disconnect(); panner.disconnect(); this.voices.delete(voice); };
+    source.onended = cleanup; this.voices.add(voice); source.start(now+delay); return true;
   }
   loopBuffer(kind) {
     const key = `loop:${kind}`;

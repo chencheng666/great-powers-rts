@@ -88,7 +88,7 @@ export function animateStride(entry, motion, id, time) {
   const crouch = motion.crouch || 0;
   const grade = entry.footing?.forward || 0, sideGrade = entry.footing?.side || 0;
   const drop = .107 * Math.abs(sideGrade) + (.043 + speed * .22) * Math.abs(grade);
-  upperBody.rotation.z = motion.aimPitch - .018 * (motion.recoil || 0) - .145 * speed - .48 * crouch + .009 * breath;
+  upperBody.rotation.z = motion.aimPitch - .018 * (motion.recoil || 0) - .145 * speed - (motion.lean || 0) - .48 * crouch + .009 * breath;
   if (speed === 0 && entry.strideResting && entry.lastCrouch === crouch && entry.lastGrade === grade && entry.lastSide === sideGrade) {
     // 只有坡度与姿态都未变时，才沿用原先的腿部解。
     upperBody.position.y = .971 - crouch - drop + .004 * breath;
@@ -117,7 +117,7 @@ export function animateStride(entry, motion, id, time) {
     const pitch = Math.atan(grade) - toe, sin = Math.sin(pitch), cos = Math.cos(pitch);
     const normalY = cos + grade * sin;
     const support = sole * Math.hypot(normalY, sideGrade) + .1445 * (grade * cos - sin);
-    const down = hip - support - .225 * lift * lift * speed - floorY;
+    const down = hip - support - (.225 + (motion.stepLift || 0)) * lift * lift * speed - floorY;
     const reach = Math.hypot(forward, down);
     const bend = Math.acos(clampCos((reach * reach - thigh * thigh - calf * calf) / (2 * thigh * calf)));
     leg.position.y = hip;

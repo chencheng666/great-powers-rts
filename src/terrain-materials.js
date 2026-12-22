@@ -1,3 +1,4 @@
+import { frontShader } from './weather-front.js';
 import stoneHeight from './forma-stone-height.json' with {type:'json'};
 import { snowSurface, snowColor } from './snow-to-sea.js';
 import * as THREE from 'three';
@@ -193,6 +194,7 @@ export function finishLandscape(material,{game,roadMask}){
   const textures=landscapeMaterials(),coast=coastalField(game),cold=game.map.climate==='cold';
   const uniforms={geoAlbedo:{value:textures.albedo},geoSurface:{value:textures.surface},geoCoast:{value:coast.texture},geoRoad:{value:roadMask},geoSize:{value:new THREE.Vector2(game.world.width,game.world.height)}};
   Object.assign(uniforms,landscapeWeather(game));
+  uniforms.geoFrontMode={value:game.map.weatherMode==='clear'?-1:game.map.weatherMode==='rain'?1:0};
   if(game.map.snowToSea)uniforms.geoBiome={value:coast.biome};
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
@@ -201,6 +203,8 @@ export function finishLandscape(material,{game,roadMask}){
 uniform highp sampler2DArray geoAlbedo;uniform highp sampler2DArray geoSurface;uniform sampler2D geoCoast;uniform sampler2D geoRoad;uniform vec2 geoSize;
 ${game.map.snowToSea?'uniform sampler2D geoBiome;':''}
 ${landscapeWeatherGLSL}
+uniform float geoFrontMode;
+${frontShader}
 vec4 geoSample(highp sampler2DArray tex,vec2 p,float layer){return texture(tex,vec3(p,layer));}
 vec4 geoCliff(highp sampler2DArray tex,vec2 p,vec2 dx,vec2 dy){return textureGrad(tex,vec3(p,2.0),dx,dy);}
 ${shader.fragmentShader}`
@@ -259,14 +263,19 @@ float geoMacro=.85+geoField.b*.28;
 float geoWash=sin(geoTime*1.24+geoField.g*6.0);
 float geoWet=geoSand*(1.0-smoothstep(6.0,41.0,geoStrandDistance-geoWash*4.0));
 float geoPuddle=0.0;
-${game.map.snowToSea?`float geoRain=(1.0-geoBiomeValue.r)*(1.0-geoBiomeValue.g)*(.42+.30*sin(geoTime/95.0+vGeoWorld.x/3100.0));
+float frontWet=rainFront(vGeoWorld.xz,geoTime,geoFrontMode);
+${game.map.snowToSea?`float geoRain=(1.0-geoBiomeValue.r)*(1.0-geoBiomeValue.g)*frontWet;
+frontWet=geoRain;
 geoWet=max(geoWet,geoBiomeValue.b*(.35+.35*geoGrain.a)*(.65+geoRain));
 geoPuddle=geoBiomeValue.b*(1.0-geoBiomeValue.r)*smoothstep(.955,.995,vGeoNormal.y)*smoothstep(.53,.72,geoGrain.b)*(.3+.7*geoRain/.72);
-geoWet=max(geoWet,geoPuddle);`:''}
+geoWet=max(geoWet,geoPuddle);`:cold?'frontWet=0.0;':''}
+float geoRunoff=smoothstep(.87,.997,vGeoNormal.y)*smoothstep(.11,.78,frontWet)*(1.0-geoRock);
+geoWet=max(geoWet,geoRunoff*.62);
+geoPuddle=clamp(max(geoPuddle,geoRunoff*smoothstep(.64,.91,geoGrain.b)*.57),0.,1.);
 geoColor*=geoMacro*(1.0-geoWet*.29);
 geoColor=mix(geoColor,vec3(.105,.189,.168),geoPuddle*.72);
 diffuseColor.rgb=mix(geoColor,diffuseColor.rgb,geoKeep)*mix(vec3(1.035,1.03,1.015),vec3(.80,.85,.94),cloudShade(vGeoWorld.xz));
-diffuseColor.rgb*=mix(vec3(1.0),geoSkyTint,.16);
+diffuseColor.rgb*=mix(vec3(1.0),geoSkyTint,.16)*(1.-geoKeep*frontWet*.18);
 `)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
 vec4 geoGroundDetail=mix(geoSample(geoSurface,vGeoWorld.xz/64.0,0.0),geoSample(geoSurface,vGeoWorld.xz/71.0,1.0),geoDirt*.55);
@@ -275,17 +284,25 @@ vec4 geoRockDetail=geoRockX*geoWeights.x+geoRockY*geoWeights.y+geoRockZ*geoWeigh
 vec4 geoDetail=mix(mix(geoGroundDetail,geoRockDetail,geoRock),geoSandDetail,geoSand*(1.0-geoRock));
 float geoRoughness=clamp(geoDetail.b-geoWet*.32+.035*geoStrand*geoRipple,.39,1.0);
 ${game.map.snowToSea?'geoRoughness=mix(geoRoughness,.88+.055*geoDrift,geoSnowCover);':''}
-roughnessFactor=mix(mix(geoRoughness,.19,geoPuddle),roughnessFactor,geoKeep);`)
+roughnessFactor=mix(mix(geoRoughness,.19,geoPuddle),max(.34,roughnessFactor-.39*frontWet),geoKeep);`)
     .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 vec2 nx=geoRockX.rg*2.0-1.0,ny=geoRockY.rg*2.0-1.0,nz=geoRockZ.rg*2.0-1.0;
 vec3 rockBump=vec3(ny.x*geoWeights.y+nz.x*geoWeights.z,nx.y*geoWeights.x+nz.y*geoWeights.z,nx.x*geoWeights.x+ny.y*geoWeights.y);
 vec2 floorBump=mix(geoGroundDetail.rg,geoSandDetail.rg,geoSand)*2.0-1.0;
 ${game.map.snowToSea?'floorBump=mix(floorBump,(geoGrain.rg-.5)*.45+vec2(.07,.03)*geoDrift,geoSnowCover);':''}
+vec2 ringCoord=vGeoWorld.xz*.12;
+float ringDetail=1.0-smoothstep(.08,.35,length(fwidth(ringCoord)));
+if(geoPuddle*ringDetail>.02){
+  vec2 cell=floor(ringCoord),p=fract(ringCoord)-.5;
+  float age=fract(geoTime*1.55+fract(dot(cell,vec2(.7123,.1387))));
+  float r=length(p)-age*.44;
+  floorBump+=p*geoPuddle*ringDetail*frontWet*(1.0-age)*sin(98.0*r)*exp(-45.0*abs(r))*5.;
+}
 vec3 geoBump=mix(vec3(floorBump.x,0.0,floorBump.y),rockBump,geoRock)*(.3+geoRock*.3);
 normal=normalize(mix(normal,normalize(mat3(viewMatrix)*normalize(vGeoNormal+geoBump*(1.0-geoPuddle*.8))),1.0-geoKeep));`)
     .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=mix(1.0,geoDetail.a,.5*(1.0-geoKeep));');
   };
-  material.customProgramCacheKey=()=>`世界地表材质数组:5:${cold}:${!!game.map.snowToSea}`;
+  material.customProgramCacheKey=()=>`世界地表材质数组:6:${cold}:${!!game.map.snowToSea}`;
   material.userData.landscapeUniforms=uniforms;return material;
 }
 

@@ -95,7 +95,7 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
     title.textContent=session?(g.running?'联合指挥':'作战复盘'):'战区行动';
     const tabs=session?[...(g.coop&&g.running?[['coop','协同目标']]:[]),...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),...(g.running&&!g.online&&!g.map.future?[['regiment','荣誉军团']]:[]),['replay','最近 30 秒']]:[];
     nav.innerHTML=tabs.map(([key,text])=>btn(key,text,which===key)).join('');
-    root.querySelector('.ops-mark').textContent=session?g.online?'联机进行中 · 不暂停':g.running?'指挥时间已暂停':'任务记录':'大国崛起　／　特别行动';
+    root.querySelector('.ops-mark').textContent=session?g.online?'联机进行中 · 不暂停':g.running?'指挥时间已暂停'+(state.renderer.weather?'　／　'+state.renderer.weather.label:''):'任务记录':'大国崛起　／　特别行动';
     if(which==='hub'){
       view.innerHTML=`<div class="ops-tiles"><button data-ops="start-convoy" class="ops-card is-sea">
       <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button>${weekCard()}

@@ -36,6 +36,16 @@ export function soundPosition(point, listener) {
   return { level: Math.max(0, 1 - distance / 1.65), pan: Math.max(-.85, Math.min(.85, dx * .7)) };
 }
 
+// 只处理已经通过视野检查的事件。远处先削弱高频，再附加很短的传播延迟。
+export function acousticPosition(point,listener){
+  const mix=soundPosition(point,listener);
+  if(!listener?.center||!point||point.global||!Number.isFinite(point.x)||!Number.isFinite(point.y))return mix;
+  const dist=Math.hypot(listener.center.x-point.x,listener.center.y-point.y);
+  const depth=Math.min(1,dist/(listener.field?830:1750));
+  const wet=listener.weather?.rain||0;
+  return {...mix,cutoff:Math.max(1700,17500/(1+3.9*depth+wet*1.2)),delay:depth*.118};
+}
+
 export function movementKind(unit, game) {
   const tags = UNITS[unit.type]?.tags || [];
   if (tags.includes('infantry')) return game.map.future ? 'robot' : 'footsteps';

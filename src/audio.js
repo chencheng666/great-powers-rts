@@ -1,4 +1,5 @@
 import { ShipSounds } from './ship-sounds.js';
+import { acousticPosition } from './battle-sound.js';
 import { SnowAmbience } from './snow-ambience.js';
 import { AdaptiveBattleMusic, battleMusicIntensity } from './adaptive-music.js';
 import { SoundEffects } from './sound-effects.js';
@@ -303,7 +304,7 @@ export class GameAudio {
 
   shot(style, owner = 0, point = null) {
     if (!this.active || !this.context || this.paused || this.settings.muted || !this.settings.master || !this.settings.effects) return false;
-    return this.soundEffects.play(style, { ...soundPosition(point, this.listener), owner, phase: point?.phase });
+    return this.soundEffects.play(style, { ...acousticPosition(point, this.listener), owner, phase: point?.phase });
   }
 
   async previewEffects() {
