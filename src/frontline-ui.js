@@ -35,7 +35,7 @@ export function frontlineUI(state,{toast,refresh,clear,stage}) {
     const single=!game.online && !game.multiplayer;
     $('tactical-btn').hidden=!single;
     $('formation-btn').hidden=!single;
-    if (!fresh || !single || !game.map.snowToSea || game.convoy?.run || game.relay || game.campaign || game.challenge || game.sandbox) return;
+    if (!fresh || !single || !game.map.snowToSea || game.nation || game.convoy?.run || game.relay || game.campaign || game.challenge || game.sandbox) return;
     try { seen ||= !!localStorage.getItem(voyageKey); } catch { /* 无痕窗口仅记录本次。 */ }
     const ship=game.activeUnits(0,'patrol')[0];
     if (seen || !ship) return;

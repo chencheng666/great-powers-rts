@@ -77,3 +77,32 @@
   #app .launch-actions:has(#quick-continue-btn:not([hidden])) button svg{display:none}
 }
 @media(prefers-reduced-motion:reduce){#operations .ops-card:before{transition:none}}
+#operations .ops-card.is-empire{--image:url('../assets/official/frontline/cover.webp');background-position:center 38%}
+#operations .nation-cover{background:linear-gradient(25deg,#1022276b,transparent),url('../assets/official/frontline/cover.webp') 50% 36%/cover;aspect-ratio:2.1;margin-bottom:18px;border:var(--ops-line)}
+#operations .nation-map{position:relative;aspect-ratio:4/3;background:radial-gradient(ellipse at bottom,#164254,#0b222f);margin:12px 0 6px;isolation:isolate}
+#operations .nation-map svg{display:block;width:100%}
+#operations .nation-map button{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;padding:6px 8px;font-size:clamp(11px,1.6vw,13px);min-height:32px;background:#0a1b26ec;color:#dde9ed;border:1px solid #d1dbdba6;border-radius:4px}
+#operations .nation-map button.is-held{background:#09444a;color:#9ffff1;border-color:#7ce2d0}
+#operations .nation-map button[aria-pressed=true]{outline:2px solid var(--ops-gold);outline-offset:3px}
+#operations .nation-map small{position:absolute;bottom:7px;left:8px;font-size:11px;color:var(--ops-gold)}
+#operations .nation-goal{font-size:14px;color:var(--ops-gold);line-height:1.6}
+#operations .nation-head{display:flex;align-items:center;justify-content:space-between;margin:18px 0 9px}
+#operations .nation-head h3{margin:0}
+#operations .nation-invest{display:flex;width:100%;justify-content:space-between;text-align:left;margin:7px 0;padding:10px 12px;font-size:15px;gap:12px}
+#operations .nation-invest b{color:var(--ops-gold);font-size:15px}
+#operations .nation-invest small{font-size:12px;line-height:1.5}
+@media(min-width:721px) and (max-height:870px){
+  #operations{padding:18px 26px}
+  #operations header{padding-bottom:10px}
+  #operations nav:not(:empty){margin-bottom:10px;padding-bottom:9px}
+  #operations .nation-head,#operations footer{margin-top:10px}
+  #operations .nation-invest{padding:7px 10px}
+  #operations .ops-mark{margin:0;font-size:11px}
+  #operations h2{font-size:25px}
+  #operations p{line-height:1.55;margin-bottom:9px}
+  #operations .nation-map{max-width:390px;margin:8px auto}
+}
+@media(max-width:720px){
+  #operations .nation-map button{font-size:12px;padding:4px 5px;min-height:29px}
+  #operations .nation-invest small{font-size:12px}
+}

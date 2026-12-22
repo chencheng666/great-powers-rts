@@ -1,6 +1,7 @@
 import { coopProgress, COOP_STEPS } from './cooperative.js';
 import { unitTitle } from './regiment.js';
 import { weekStatus } from './weekly.js';
+import { nationProgress, NATION_OUTCOMES, NATION_STAGES } from './nation-campaign.js';
 import { operationsUI } from './operations-ui.js';
 import { frontlineUI } from './frontline-ui.js';
 import { MAIN_MAPS, deploymentMap, onlineMap } from './map-discovery.js';
@@ -430,6 +431,7 @@ async function deployGame(save = null, onlinePayload = null) {
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
   $('#mission-label').textContent = `${state.game.sandbox ? '沙盘演练 · ' : ''}${state.game.map.islandObjective?.name ?? VICTORY_MODES[state.victoryMode].name} · ${state.game.map.name}`;
   if (state.game.challenge) { const d=CHALLENGES[state.game.challenge.id];$('#mission-label').textContent=d.name+' · 战术挑战'; state.renderer.centerOn(d.camera?.x||(state.game.challenge.id==='corridor'?760:1000),d.camera?.y||(state.game.challenge.id==='corridor'?1030:720)); }
+  if (state.game.nation) $('#mission-label').textContent = '大国时代 · 雪岭入海';
   if (state.game.convoy?.run) $('#mission-label').textContent = state.game.weekly?weekStatus(state.game).rule.name+' · 每周挑战':'雪松桥护航 · 雪岭入海';
   if (state.game.relay) $('#mission-label').textContent = '潮汐接力 · 雪岭入海';
   $('#minimap-map').textContent = state.game.map.name;
@@ -613,7 +615,7 @@ const frontline = frontlineUI(state,{
   stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
-const operations = operationsUI(state,{start:startOperation,online:()=>onlineClient.open(),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
+const operations = operationsUI(state,{start:startOperation,restore:startGame,online:()=>onlineClient.open(),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
 
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
 
@@ -642,6 +644,8 @@ function updateUI(force = false) {
   } else if (g.relay) {
     const [home, away] = relayScores(g);
     $('#battle-objective').textContent = `我方 ${home} · 对方 ${away} · 目标 ${RELAY.goal} 分`;
+  } else if (g.nation) {
+    $('#battle-objective').textContent=nationProgress(g).brief;
   } else if (g.weekly) {
     $('#battle-objective').textContent=weekStatus(g).text;
   } else if (g.convoy?.run) {
@@ -1268,12 +1272,20 @@ function showCampaignResult(g,winner){
  showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${operations.result(g)}${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
-function restartBattle() { if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
+function restartBattle() { if(state.game?.nation)return startOperation({nation:true}); if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
 
 function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
   const game=state.game,win=winner===0,draw=winner==='draw';
   operations.review(game);
+  if(game.nation){
+    const n=game.nation;
+    gameAudio.say(win?'victory':'defeat');
+    if(win)gameAudio.celebrate(false);
+    showModal(NATION_OUTCOMES[n.outcome]||'战役结束',`<p>${NATION_STAGES[n.chapter]} · 用时 ${seconds(game.time)} · 发展度 ${Math.floor(n.growth)} · 商港收益 ${Math.floor(n.trade)}</p>`+operations.result(game)+battleReportHTML(game),
+      '<button class="primary-btn" data-modal="restart">新战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>','大国时代');
+    state.keys.clear();return;
+  }
   if(game.convoy?.run){
     gameAudio.say(win?'victory':'defeat');
     showModal(game.weekly?(win?'本周挑战完成':'挑战未完成'):(win?'护航完成':'航线失守'),operations.result(game)+battleReportHTML(game),

@@ -1,3 +1,4 @@
+import { nationUI } from './nation-ui.js';
 import { coopHTML, COOP_STEPS } from './cooperative.js';
 import { missionCode, parseMissionCode, reportLines, copyBrief, downloadReport } from './share-battle.js';
 import { regimentHTML, assignRegiment, grade } from './regiment.js';
@@ -62,12 +63,13 @@ function fleetHTML(g) {
       <button data-service="${u.id}" ${service(u)?'disabled':''}>整备</button></div>`).join('')}`;
 }
 
-export function operationsUI(state,{start,online,toast,refresh,planning,candidateMode}) {
+export function operationsUI(state,{start,restore,online,toast,refresh,planning,candidateMode}) {
   const root=document.getElementById('operations');
   const entry=document.getElementById('ops-entry'), hud=document.getElementById('ops-hud');
   const view=root.querySelector('.ops-view'),title=root.querySelector('h2'),nav=root.querySelector('nav');
   const message=root.querySelector('output');
   let session=null, tab='', releaseView, replay=new ActionReplay();
+  const nation=nationUI({state,open,close,action,focus,start,restore,toast,message});
   entry.hidden=candidateMode;
   function close() {
     releaseView?.();releaseView=null;
@@ -93,15 +95,19 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
     tab=which;
     message.textContent='';
     title.textContent=session?(g.running?'联合指挥':'作战复盘'):'战区行动';
-    const tabs=session?[...(g.coop&&g.running?[['coop','协同目标']]:[]),...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),...(g.running&&!g.online&&!g.map.future?[['regiment','荣誉军团']]:[]),['replay','最近 30 秒']]:[];
+    const tabs=session?[...(g.nation&&g.running?[['nation','区域经营']]:[]),...(g.coop&&g.running?[['coop','协同目标']]:[]),...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),...(g.running&&!g.online&&!g.map.future?[['regiment','荣誉军团']]:[]),['replay','最近 30 秒']]:[];
     nav.innerHTML=tabs.map(([key,text])=>btn(key,text,which===key)).join('');
     root.querySelector('.ops-mark').textContent=session?g.online?'联机进行中 · 不暂停':g.running?'指挥时间已暂停'+(state.renderer.weather?'　／　'+state.renderer.weather.label:''):'任务记录':'大国崛起　／　特别行动';
     if(which==='hub'){
-      view.innerHTML=`<div class="ops-tiles"><button data-ops="start-convoy" class="ops-card is-sea">
+      view.innerHTML=`<div class="ops-tiles"><button data-ops="empire" class="ops-card is-empire">
+      <small>国家发展　／　三章战役</small><b>大国时代</b><span>从一口油井起步，建设五个区域，争取三种胜利。</span></button>
+      <button data-ops="start-convoy" class="ops-card is-sea">
       <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button>${weekCard()}
       <button data-ops="online" class="ops-card is-coop"><small>战友集结　／　在线双人</small><b>山海守望</b><span>打开大厅，选择双人战役，发送六位房间码。</span></button>
       <button data-ops="code" class="ops-card is-code"><small>战友集结　／　单机</small><b>挑战码</b><span>复制本周题目，或接受战友的挑战。</span></button></div>`;
-    }else if(which==='code'){
+    }else if(which==='empire')view.innerHTML=nation.intro();
+    else if(which==='nation')view.innerHTML=nation.html(g);
+    else if(which==='code'){
       const n=weekNumber();
       view.innerHTML=`<h3>和战友玩同一道题</h3><p>挑战码会带入相同目标和规则。在线合作请在大厅使用六位房间码。</p>
       <div class="ops-route"><strong>雪松桥护航</strong><span>DG6-SEA</span><button data-copy="DG6-SEA">复制</button></div>
@@ -134,7 +140,8 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
     const b=e.target.closest('button'); if(!b||b.disabled)return;
     const g=state.game,key=b.dataset.ops;
     if(key==='close')return close();
-    if(['hub','code','coop','convoy','fleet','regiment','replay'].includes(key))return open(key);
+    if(b.matches('[data-national],[data-industry],[data-oil],[data-province]'))return nation.click(b);
+    if(['hub','empire','nation','code','coop','convoy','fleet','regiment','replay'].includes(key))return open(key);
     if(b.dataset.copy)return copyBrief(b.dataset.copy,view,message);
     if(key==='accept'){
       try{const opts=parseMissionCode(view.querySelector('#ops-code').value);close();start(opts);}
@@ -199,7 +206,7 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
   function board() {
     const g=state.game;
     if(!g||!g.running||planning()||!document.getElementById('modal').classList.contains('hidden'))return;
-    open(g.coop?'coop':canEscort(g)?'convoy':g.map.water&&!g.online?'fleet':!g.online&&!g.map.future?'regiment':'replay');
+    open(g.nation?'nation':g.coop?'coop':canEscort(g)?'convoy':g.map.water&&!g.online?'fleet':!g.online&&!g.map.future?'regiment':'replay');
   }
   entry.onclick=()=>open('hub');
   hud.onclick=board;
@@ -214,6 +221,7 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
   function sync(g) {
     hud.hidden=!g.running||!!state.renderer?.field||planning();
     if(hud.hidden)return;
+    if(g.nation)return nation.sync(g,hud);
     const r=g.convoy?.run;
     if(g.coop){
       hud.textContent=g.coop.markers[1-g.coopSeat]?'队友标记 ↗':'战役 '+(g.coop.chapter+1)+'/3 · '+COOP_STEPS[g.coop.chapter].name;
@@ -233,7 +241,7 @@ export function operationsUI(state,{start,online,toast,refresh,planning,candidat
   }
   return {open,board,close,sync,
     record:g=>replay.record(g),
-    begin(g,fresh){replay=new ActionReplay();replay.record(g);sync(g);
+    begin(g,fresh){nation.begin(g,fresh);replay=new ActionReplay();replay.record(g);sync(g);
       if(fresh&&g.convoy?.run){const p=g.ownedBuildings(0,'dock')[0];state.renderer.centerOn(p.x,p.y);open('convoy');}
     },
     review(g){replay.record(g,true);hud.hidden=true;},

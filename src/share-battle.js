@@ -1,6 +1,7 @@
 import { battleReport } from './battle-report.js';
 import { clockText } from './action-replay.js';
 import { weeklyRule, legalWeek } from './weekly.js';
+import { NATION_OUTCOMES } from './nation-campaign.js';
 import { COOP_STEPS } from './cooperative.js';
 
 export function missionCode(week) {
@@ -19,7 +20,7 @@ export function parseMissionCode(input) {
 export function reportLines(g) {
   const own=battleReport(g)?.sides[0];
   const win=g.winner===0?'胜利':g.winner==='draw'?'平局':'失利';
-  const title=g.coop?'山海守望 · '+COOP_STEPS[g.coop.chapter].name:g.weekly?weeklyRule(g.weekly.week).name:
+  const title=g.nation?'大国时代 · '+(NATION_OUTCOMES[g.nation.outcome]||'战役'):g.coop?'山海守望 · '+COOP_STEPS[g.coop.chapter].name:g.weekly?weeklyRule(g.weekly.week).name:
     g.convoy?.run?'雪松桥护航':g.map.name;
   const stats=own?['击毁 '+Math.round(own.kills)+'　损失 '+Math.round(own.losses)+'　物资到账 '+Math.round(own.delivered||0)]:[];
   const code=g.convoy?.run?['挑战码 '+missionCode(g.weekly?.week)]:[];

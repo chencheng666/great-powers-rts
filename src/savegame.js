@@ -1,5 +1,6 @@
 import { FORMATIONS, unitLayer } from './unit-spacing.js';
 import { validRegiment } from './regiment.js';
+import { validNation } from './nation-campaign.js';
 import { validWeek } from './weekly.js';
 import { validConvoy } from './convoy-command.js';
 import { validRelay } from './tidal-relay.js';
@@ -251,7 +252,7 @@ export function validateSave(save) {
     if (!Array.isArray(s.logistics) || s.logistics.length !== count) invalid();
     for (const [side, route] of s.logistics.entries()) if (!object(route) || route.side !== side || !['nextAir', 'nextSea', 'delivered', 'lost'].every(key => finite(route[key]) && route[key] >= 0)||route.seaDelivered!==undefined&&(!finite(route.seaDelivered)||route.seaDelivered<0||route.seaDelivered>route.delivered)) invalid();
   } else if (config.economyMode === 'convoy') invalid();
-  if (!validWeek(s.weekly,s) || !validConvoy(s.convoy,config,s) || !validMaritimeSave(s,config) || !validRelay(s.relay, config, s)) invalid();
+  if (!validNation(s.nation,config,s) || !validWeek(s.weekly,s) || !validConvoy(s.convoy,config,s) || !validMaritimeSave(s,config) || !validRelay(s.relay, config, s)) invalid();
   return save;
 }
 
@@ -277,6 +278,7 @@ export function createSave(game, view = {}, savedAt = Date.now()) {
   const difficulty = Object.entries(AI_DIFFICULTIES).find(([, value]) => value === game.difficulty)?.[0];
   const save = { format: 'great-powers-rts', version: game.playerCount===6?2:SAVE_VERSION, savedAt, config: { ...(game.skirmishLayout?{skirmishLayout:game.skirmishLayout,strategicEnabled:game.strategicEnabled!==false,sharedArsenal:game.sharedArsenal,scienceArsenal:!!game.map.scienceArsenal}:{}), ...(game.mapId==='caiStrait'?{caiQuayRevision:1}:{}),...(game.commandVersion?{commandVersion:1}:{}),...(game.fuelVersion?{fuelVersion:game.fuelVersion}:{}),...(game.frontlineVersion?{frontlineVersion:game.frontlineVersion}:{}),...(game.sandbox?{sandbox:{...game.sandbox}}:{}),...(game.challenge?{challengeId:game.challenge.id}:{}),...(game.playerCount===6?{playerCount:6}:{}),nuclearEnabled:!!game.nuclearEnabled,battlefieldScale:game.battlefieldScale||1,battleId:game.battleId, mapId: game.mapId, victoryMode: game.victoryMode, difficulty, economyMode: game.economyMode }, state: { ...(game.relay ? { relay: game.relay } : {}), ...(game.campaign?{campaign:game.campaign}:{}),...(game.commandStats?{commandStats:game.commandStats}:{}),...Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, game[key]])),...(game.challenge?{challenge:game.challenge}:{}),pendingNuclear:!!game.pendingNuclear, logistics: game.logistics,resourceSites:game.resourceSites||[], battleStats: game.battleStats }, view };
   if (game.convoy) save.state.convoy=game.convoy;
+  if (game.nation) save.state.nation=game.nation;
   if (game.weekly) save.state.weekly=game.weekly;
   save.state.formationMode = game.formationMode;
   save.state.smartCover = game.smartCover;

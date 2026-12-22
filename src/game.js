@@ -14,6 +14,7 @@ import { fuelUnitAvailable } from './fuel-rules.js';
 import { frontlineOperations } from './frontline-operations.js';
 import { frontlineAI } from './frontline-ai.js';
 import { CombatSpatialIndex } from './simulation-index.js';
+import { initNation, updateNation } from './nation-campaign.js';
 import { snowBridge, snowLandConnected } from './snow-to-sea.js';
 import { unitMapSupports, unitAllowedInRoster, rosterSpawnType, migrateRetiredRoster } from './unit-roster.js';
 import { submarineCruise } from './submarine-cruise.js';
@@ -76,6 +77,8 @@ const crossesRect = (start, end, rect) => {
 };
 let nextId = 1;
 
+const isOilSite=site=>/(^|-)oil/.test(site.id);
+
 export class Game {
   constructor(playerFaction, enemyFaction, events = {}, options = {}) {
     if (!options.multiplayer && Object.hasOwn(CHALLENGES,options.challengeId)) {
@@ -90,6 +93,9 @@ export class Game {
     }
     if (options.convoyRun && !options.multiplayer && !options.campaignId && !options.challengeId && !relay) {
       options = {convoyRun:true, week:options.week, mapId:'snowtosea', skirmishLayout:'duel', victoryMode:'control', difficulty:'standard', strategicEnabled:false};
+    }
+    if(options.nation===true&&!options.multiplayer&&!options.campaignId&&!options.challengeId&&!relay){
+      options={nation:true,mapId:'snowtosea',skirmishLayout:'duel',victoryMode:'control',difficulty:'standard',strategicEnabled:false};
     }
     this.events = events;
     this.multiplayer = !!options.multiplayer;
@@ -166,6 +172,7 @@ export class Game {
     this.initSnowCampaign(options.campaignId);
     if (options.convoyRun && !this.multiplayer && !this.challenge && !this.campaign) initConvoyRun(this);
     if(this.convoy?.run)beginWeek(this,options.week);
+    if(options.nation===true&&!this.multiplayer&&!this.challenge&&!this.campaign&&!relay)initNation(this);
     this.updateFog();
   }
 
@@ -211,6 +218,7 @@ export class Game {
     game.battleStats = copy.state.battleStats || createBattleStats(game.time,game.playerCount);
     game.battleStats.unitLosses ||= createLossBreakdown(game.time,game.playerCount);
     game.challenge = copy.state.challenge;
+    if (copy.state.nation) game.nation = copy.state.nation;
     if (copy.state.weekly) game.weekly = copy.state.weekly;
     if (copy.state.convoy) game.convoy = copy.state.convoy;
     if (copy.state.relay) game.relay = copy.state.relay;
@@ -979,12 +987,12 @@ export class Game {
         if (this.isAlly(site?.owner,u.owner)) u.order = null;
         else if (site && distance(u, site) < 38) {
           site.owner = u.owner; u.hp = 0;
-          recordBattleEvent(this,{kind:'captured',owner:u.owner,type:site.kind==='resource'?'depot':site.id.startsWith('oil')?'oil':'beacon'});
+          recordBattleEvent(this,{kind:'captured',owner:u.owner,type:site.kind==='resource'?'depot':isOilSite(site)?'oil':'beacon'});
           this.recalculatePower();
           this.fogTimer = 0;
           this.effects.push({ type: 'capture', x: site.x, y: site.y, age: 0, duration: 1.2, owner: site.owner });
-          if (u.owner === 0) this.events.notice?.(site.kind==='resource'?'能源仓已接管：40 电力、有限库存与前哨扩建已接入。':site.id.startsWith('oil') ? '油井已占领：每秒增加 11 资金' : '雷达信标已占领：中央视野与小地图已接入');
-          if (u.owner === 0) this.events.voice?.(site.id.startsWith('oil') ? 'oilCaptured' : 'beaconCaptured');
+          if (u.owner === 0) this.events.notice?.(site.kind==='resource'?'能源仓已接管：40 电力、有限库存与前哨扩建已接入。':isOilSite(site) ? '油井已占领：每秒增加 11 资金' : '雷达信标已占领：中央视野与小地图已接入');
+          if (u.owner === 0) this.events.voice?.(isOilSite(site) ? 'oilCaptured' : 'beaconCaptured');
         } else if (site) this.moveUnit(u, site, dt, 26);
       } else if (!this.patrolStep(u, dt) && ['move','attackMove'].includes(u.order?.type)) {
         if (distance(u, u.order) > 10) this.moveUnit(u, u.order, dt, 8);
@@ -1938,6 +1946,7 @@ export class Game {
   }
 
   checkVictory(dt=0) {
+    if (this.nation) return updateNation(this,dt);
     if (this.coop) return updateCooperation(this,dt);
     if (this.weekly) return checkWeek(this,dt);
     if (this.convoy?.run) return checkConvoyRun(this);
