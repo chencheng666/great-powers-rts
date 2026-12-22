@@ -282,6 +282,14 @@ export class Renderer {
         ctx.fillStyle = patch; ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
       }
     }
+    if(this.game.map.workshop){
+      const palette=['rgba(35,91,62,.14)','rgba(220,233,237,.77)','rgba(181,112,44,.32)'];
+      ctx.fillStyle=palette[this.game.map.workTheme];
+      ctx.fillRect(0,0,this.world.width,this.world.height);
+      for(const rect of this.game.map.cover){
+        ctx.fillStyle='#6b563c66';ctx.fillRect(rect.x1,rect.y1,rect.x2-rect.x1,rect.y2-rect.y1);
+      }
+    }
     const maskSize=1024,maskFactor=maskSize/this.world.width,roadCanvas=makeCanvas(maskSize,Math.ceil(this.world.height*maskFactor)),roadContext=roadCanvas.getContext('2d');
     roadContext.fillStyle='#000';roadContext.fillRect(0,0,roadCanvas.width,roadCanvas.height);roadContext.scale(maskFactor,maskFactor);
     if(this.game.map.industrial){roadContext.fillStyle='#fff';roadContext.fillRect(850,300,3200,2300);}
@@ -581,6 +589,13 @@ export class Renderer {
       const point = { x, z, snow:surface?.snow>.52, scale: kind === 'tree' ? 8 + hash(i, 25) * 7 : rockScale, angle: hash(i, 33) * TAU };
       if (['tree', 'rock'].some(otherKind => points[otherKind].some(other => Math.hypot(other.x - x, other.z - z) < sceneryFootprint(point, kind === 'tree') + sceneryFootprint(other, otherKind === 'tree') + 8))) continue;
       points[kind].push(point);
+    }
+    if(this.game.map.workshop)for(const rect of this.game.map.barriers){
+      // 岩体和碰撞来自同一格，种子取自坐标，切回编辑器再开局时形状不变。
+      for(let i=0;i<9;i++){
+        const x=rect.x1+18+32*(i%3),z=rect.y1+20+34*Math.floor(i/3),n=hash(x,z,i+8);
+        points.rock.push({x,z,snow:this.game.map.climate==='cold',scale:30+n*9,verticalScale:41+n*29,heightOffset:this.elevation(x,z)-6,angle:n*TAU});
+      }
     }
     if (this.game.mapId === 'canyon') for (const rect of this.game.map.barriers) {
       for (let z = rect.y1 + 12; z < rect.y2 - 8; z += 32) for (const [side, x] of [[0, rect.x1 + 10], [1, rect.x2 - 10]]) {

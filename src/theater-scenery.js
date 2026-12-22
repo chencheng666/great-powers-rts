@@ -26,7 +26,8 @@ return 9.2+env*(98.0+ridge*128.0+broken*42.0);}`).join('\n');
 export { geologicalNoiseGLSL };
 
 export function paintTheaterGround(ctx,map,road,image) {
-  if(map.climate==='cold'){
+  // 海岛沿岸线裁剪积雪，内陆共创图在基础地表着色阶段铺雪。
+  if(map.climate==='cold'&&map.islands?.length){
     ctx.save();ctx.beginPath();for(const island of map.islands){island.points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();}ctx.clip();
     ctx.fillStyle='rgba(192,208,215,.48)';ctx.fillRect(0,0,map.world.width,map.world.height);
     for(let i=0;i<450;i++){

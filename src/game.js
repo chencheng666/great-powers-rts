@@ -14,6 +14,8 @@ import { fuelUnitAvailable } from './fuel-rules.js';
 import { frontlineOperations } from './frontline-operations.js';
 import { frontlineAI } from './frontline-ai.js';
 import { CombatSpatialIndex } from './simulation-index.js';
+import { parseWork, workshopMap } from './workshop.js';
+import { initCustomMission, updateCustomMission } from './custom-mission.js';
 import { initNation, updateNation } from './nation-campaign.js';
 import { snowBridge, snowLandConnected } from './snow-to-sea.js';
 import { unitMapSupports, unitAllowedInRoster, rosterSpawnType, migrateRetiredRoster } from './unit-roster.js';
@@ -97,6 +99,8 @@ export class Game {
     if(options.nation===true&&!options.multiplayer&&!options.campaignId&&!options.challengeId&&!relay){
       options={nation:true,mapId:'snowtosea',skirmishLayout:'duel',victoryMode:'control',difficulty:'standard',strategicEnabled:false};
     }
+    const blueprint=options.workCode&&!options.multiplayer&&!options.challengeId&&!options.campaignId&&!relay?parseWork(options.workCode):null;
+    if(blueprint)options={mapId:'valley',victoryMode:'control',difficulty:'standard'};
     this.events = events;
     this.multiplayer = !!options.multiplayer;
     this.battleId = createBattleId();
@@ -106,6 +110,7 @@ export class Game {
     this.battlefieldScale = !MAPS[this.mapId].fixedScale && options.battlefieldScale === 1.5 ? 1.5 : 1;
     if (MAPS[this.mapId].singleplayerOnly && this.multiplayer) throw new Error('该战区仅供单机演练');
     this.map = battlefieldMap(this.mapId,this.battlefieldScale);
+    if(blueprint)this.map=workshopMap(this.map,blueprint);
     this.world = this.map.world || WORLD;
     if (this.map.islandObjective) this.victoryMode = 'control';
     this.frontlineVersion = this.map.snowToSea && !this.multiplayer && options.frontlineVersion !== 0 ? 1 : 0;
@@ -171,6 +176,7 @@ export class Game {
     if (options.sandbox && !this.challenge && !this.multiplayer && this.playerCount === 2) applySandbox(this, options.sandbox);
     this.initSnowCampaign(options.campaignId);
     if (options.convoyRun && !this.multiplayer && !this.challenge && !this.campaign) initConvoyRun(this);
+    if(blueprint)initCustomMission(this,blueprint);
     if(this.convoy?.run)beginWeek(this,options.week);
     if(options.nation===true&&!this.multiplayer&&!this.challenge&&!this.campaign&&!relay)initNation(this);
     this.updateFog();
@@ -203,6 +209,11 @@ export class Game {
     game.events = events;
     game.battleId = copy.config.battleId || legacyBattleId(copy);
     game.mapId = copy.config.mapId; game.battlefieldScale=copy.config.battlefieldScale||1;game.map = battlefieldMap(game.mapId,game.battlefieldScale); game.world = game.map.world || WORLD;
+    if(copy.state.customMission){
+      game.customMission=copy.state.customMission;
+      game.blueprint=parseWork(game.customMission.code);
+      game.map=workshopMap(game.map,game.blueprint);
+    }
     game.frontlineVersion=copy.config.frontlineVersion||0;
     game.fuelVersion=copy.config.fuelVersion||0;game.commandVersion=copy.config.commandVersion||0;game.campaign=copy.state.campaign||null;game.commandStats=copy.state.commandStats||null;
     game.playerCount=copy.state.players.length;game.playerConfigs=copy.state.players.map(p=>({faction:p.faction,controlType:p.controlType|| (p.side===0?"human":"ai")}));game.multiplayer=false;
@@ -1946,6 +1957,7 @@ export class Game {
   }
 
   checkVictory(dt=0) {
+    if (this.customMission) return updateCustomMission(this,dt);
     if (this.nation) return updateNation(this,dt);
     if (this.coop) return updateCooperation(this,dt);
     if (this.weekly) return checkWeek(this,dt);

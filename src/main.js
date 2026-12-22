@@ -1,6 +1,8 @@
 import { coopProgress, COOP_STEPS } from './cooperative.js';
 import { unitTitle } from './regiment.js';
 import { weekStatus } from './weekly.js';
+import { missionGoal } from './custom-mission.js';
+import './workshop.css';
 import { nationProgress, NATION_OUTCOMES, NATION_STAGES } from './nation-campaign.js';
 import { operationsUI } from './operations-ui.js';
 import { frontlineUI } from './frontline-ui.js';
@@ -359,7 +361,7 @@ async function deployGame(save = null, onlinePayload = null) {
   if (state.loading) return;
   state.loading = true;
   document.dispatchEvent(new CustomEvent('gp-deploying',{detail:true}));
-  const openingMap=save?.config?.mapId||onlinePayload?.config?.mapId||CHALLENGES[state.launchChallenge]?.mapId||$('#map-select').value;
+  const openingMap=save?.config?.mapId||onlinePayload?.config?.mapId||state.launchOperation?.mapId||CHALLENGES[state.launchChallenge]?.mapId||$('#map-select').value;
   playerTelemetry.begin(openingMap);
   performance.mark('gp-deploy-start');
   $('#deployment-status').hidden = false;
@@ -431,6 +433,7 @@ async function deployGame(save = null, onlinePayload = null) {
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
   $('#mission-label').textContent = `${state.game.sandbox ? '沙盘演练 · ' : ''}${state.game.map.islandObjective?.name ?? VICTORY_MODES[state.victoryMode].name} · ${state.game.map.name}`;
   if (state.game.challenge) { const d=CHALLENGES[state.game.challenge.id];$('#mission-label').textContent=d.name+' · 战术挑战'; state.renderer.centerOn(d.camera?.x||(state.game.challenge.id==='corridor'?760:1000),d.camera?.y||(state.game.challenge.id==='corridor'?1030:720)); }
+  if (state.game.customMission) $('#mission-label').textContent = '共创任务 · '+state.game.map.name;
   if (state.game.nation) $('#mission-label').textContent = '大国时代 · 雪岭入海';
   if (state.game.convoy?.run) $('#mission-label').textContent = state.game.weekly?weekStatus(state.game).rule.name+' · 每周挑战':'雪松桥护航 · 雪岭入海';
   if (state.game.relay) $('#mission-label').textContent = '潮汐接力 · 雪岭入海';
@@ -644,6 +647,8 @@ function updateUI(force = false) {
   } else if (g.relay) {
     const [home, away] = relayScores(g);
     $('#battle-objective').textContent = `我方 ${home} · 对方 ${away} · 目标 ${RELAY.goal} 分`;
+  } else if (g.customMission) {
+    $('#battle-objective').textContent=missionGoal(g.blueprint);
   } else if (g.nation) {
     $('#battle-objective').textContent=nationProgress(g).brief;
   } else if (g.weekly) {
@@ -1272,12 +1277,18 @@ function showCampaignResult(g,winner){
  showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${operations.result(g)}${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
-function restartBattle() { if(state.game?.nation)return startOperation({nation:true}); if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
+function restartBattle() { if(state.game?.customMission)return startOperation({mapId:'valley',workCode:state.game.customMission.code}); if(state.game?.nation)return startOperation({nation:true}); if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
 
 function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
   const game=state.game,win=winner===0,draw=winner==='draw';
   operations.review(game);
+  if(game.customMission){
+    gameAudio.say(win?'victory':'defeat');
+    showModal(win?'共创任务完成':'共创任务未完成',operations.result(game)+battleReportHTML(game),
+      '<button class="primary-btn" data-modal="restart">再试一次</button><button class="secondary-btn" data-modal="remix">返回编辑</button><button class="secondary-btn" data-modal="menu">返回主界面</button>','玩家共创');
+    state.keys.clear();return;
+  }
   if(game.nation){
     const n=game.nation;
     gameAudio.say(win?'victory':'defeat');
@@ -1738,6 +1749,9 @@ function setupControls() {
       if (!state.game?.running) restartBattle();
       else showModal('重新开始', '<p>当前战局将备份到自动存档，然后重新部署。</p>', '<button class="primary-btn" data-modal="confirm-restart">保存后重新开始</button><button class="secondary-btn" data-modal="resume">取消</button>');
     } else if (action === 'confirm-restart') { if (saveProgress('auto', true)) restartBattle(); }
+    else if (action === 'remix'&&state.game?.customMission&&!state.game.running) {
+      const code=state.game.customMission.code;returnToMenu();operations.remix(code);
+    }
     else if (action === 'menu') requestMainMenu();
     else if (action === 'save-menu') { if (saveProgress('manual', true)) returnToMenu(); }
     else if (action === 'discard-menu') returnToMenu();
@@ -1833,7 +1847,7 @@ function startOperation(options) {
   state.launchRelay = false;
   state.recommendedEntry = true;
   state.launchChallenge = state.launchCampaign = null;
-  $('#map-select').value = options.mapId||'snowtosea';
+  $('#map-select').value = deploymentMap(options.mapId||'snowtosea');
   $('#map-select').dispatchEvent(new Event('change'));
   $('#difficulty-select').value = 'standard';
   startGame();
@@ -1903,6 +1917,11 @@ refreshIcons();
 // 只在玩家明确准备开局时预取，首屏不与视频、模型抢占网络。
 for (const id of ['start-btn', 'quick-start-btn']) $('#' + id).addEventListener('pointerenter', () => { if (matchMedia('(hover: hover)').matches) prepareRenderer().catch(() => {}); }, { once: true });
 performance.mark('gp-menu-ready');
+// 公开入口只展示介绍或编辑器，链接不能下达指令、提交作品或者替换玩家存档。
+const operationLinks=new URLSearchParams(location.search).getAll('operation');
+if(!candidateMode&&operationLinks.length===1&&['hub','studio','empire'].includes(operationLinks[0])&&!state.game&&!state.loading){
+  operations.open(operationLinks[0]);
+}
 
 async function importDesktopOrWeb() {
  if (!isDesktop()) { $('#save-file').click(); return; }

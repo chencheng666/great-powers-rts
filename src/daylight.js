@@ -19,7 +19,7 @@ export function updateDaylight(view) {
   if (game.map.future) return;
   if (view.skyTime === undefined || game.time - view.skyTime >= .2 || game.time < view.skyTime ||
       Math.abs(center.x - view.skyX) + Math.abs(center.y - view.skyY) > 160) {
-    const position = solarPosition(game.time, !!game.relay);
+    const position = solarPosition(game.time+(game.map.workTheme===2?670:0), !!game.relay);
     const air = game.map.snowToSea ? snowEnvironment(game.map, center.x, center.y, game.time) : localWeather(game.map,center.x,center.y,game.time);
     view.weather=air;
     const cloud = air ? Math.min(.76, air.rain + air.snowfall) : .09;

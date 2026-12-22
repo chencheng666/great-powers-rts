@@ -41,6 +41,8 @@ export function mapSceneryPoints(game, elevation) {
       const pz = z + dz * sign;
       const radius = scale * .46;
       if (onMapRoad(map,px,pz,radius)) continue;
+      if(map.workshop&&(map.cover.some(c=>px>c.x1-radius&&px<c.x2+radius&&pz>c.y1-radius&&pz<c.y2+radius)
+        || Math.abs(pz-720)<360 && (px<734||px>world.width-734)))continue;
       if (px < 42 + radius || px > world.width - 42 - radius || pz < 42 + radius || pz > world.height - 42 - radius) continue;
       if (map.water && !map.islands && px > map.water.x1 - radius && px < map.water.x2 + radius) continue;
       if (game.isGroundBlocked(px, pz, radius) || elevation(px, pz) < 0) continue;

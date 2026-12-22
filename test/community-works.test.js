@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {createBattleServer} from '../server/index.mjs';
+import {BLUEPRINTS,workCode} from '../src/workshop.js';
+
+test('社区允许作品入库、重启回读和原浏览器撤回，限制格式、来源、重复和频率',async t=>{
+  const directory=await mkdtemp(join(tmpdir(),'gp-community-'));
+  let srv,url,origin;
+  const boot=async()=>{
+    srv=createBattleServer({directory}).server;
+    await new Promise(resolve=>srv.listen(0,'127.0.0.1',resolve));
+    origin='http://127.0.0.1:'+srv.address().port;
+    url=origin+'/api/workshop';
+  };
+  const stop=()=>new Promise(resolve=>srv.close(resolve));
+  await boot();
+  t.after(async()=>{await stop();await rm(directory,{recursive:true,force:true});});
+  const get=async()=>await (await fetch(url)).json();
+  const post=(body,from=origin)=>fetch(url,{method:'POST',headers:{origin:from,'content-type':'application/json'},body:JSON.stringify(body)});
+  const key=randomBytes(32).toString('hex'),code=workCode(BLUEPRINTS[0]),data={key,code};
+  assert.deepEqual(await get(),{items:[]});
+  assert.equal((await post(data,'https://other.invalid')).status,403);
+  assert.equal((await post({...data,text:'链接'})).status,400);
+  assert.equal((await post({...data,code:'bad'})).status,400);
+  assert.equal((await post(data)).status,201);
+  assert.equal((await post(data)).status,200);
+  await stop();await boot();
+  const list=await get();
+  assert.deepEqual(Object.keys(list.items[0]).sort(),['code','created','id']);
+  assert.equal(list.items.length,1);
+  assert.equal(list.items[0].code,code);
+  const other={code,key:randomBytes(32).toString('hex')};
+  assert.equal((await post(other)).status,409);
+  assert.equal((await post({...other,remove:true})).status,403);
+  assert.equal((await get()).items.length,1);
+  assert.equal((await post({...data,remove:true})).status,200);
+  assert.deepEqual((await get()).items,[]);
+  for(let i=0;i<9;i++)await post(data);
+  assert.equal((await post(data)).status,429);
+});

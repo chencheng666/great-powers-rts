@@ -1,0 +1,60 @@
+#operations .ops-card.is-editor{--image:url('../assets/official/frontline/plan.webp')}
+#operations.is-studio{width:min(1096px,96vw);padding:22px 28px}
+#operations.is-studio header{padding-bottom:12px}
+#operations.is-studio h2{font-size:26px}
+#operations .work-nav,#operations .work-top,#operations .work-import{display:flex;align-items:center;gap:8px}
+#operations .work-nav{flex-wrap:wrap;padding-bottom:12px;margin-bottom:15px;border-bottom:var(--ops-line)}
+#operations .work-nav button:last-child{margin-left:auto}
+#operations .work-nav button:not(.ops-main){background:transparent}
+#operations .work-grid{display:grid;grid-template-columns:minmax(0,1.72fr) minmax(320px,1fr);gap:clamp(18px,2vw,32px)}
+#operations .work-top{justify-content:space-between;color:#b7ccc9;font-variant-numeric:tabular-nums}
+#operations .work-board{cursor:crosshair;position:relative}
+#operations .work-board svg,#operations .work-card svg,#operations .work-mini svg{width:100%;display:block;border:var(--ops-line);box-sizing:border-box}
+#operations .work-hit{fill:transparent}
+#operations .work-hit:hover{fill:#ffdda12b;stroke:#ffd494;stroke-width:5}
+#operations .work-board:not(:focus-visible) #work-cursor{visibility:hidden}
+#operations .work-tools{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;margin:10px 0 6px}
+#operations .work-tools button{display:flex;flex-direction:column;padding:5px 1px;font-size:12px;gap:2px}
+#operations .work-tools button[aria-pressed=true]{border-color:#ffe1a2;background:#70583a55;color:#ffe1a2}
+#operations .work-tools svg{height:23px;width:23px}
+#operations .work-right{min-width:0}
+#operations .work-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+#operations .work-fields label{font-size:13px;font-weight:500;display:flex;flex-direction:column;gap:4px;color:#adcece}
+#operations .work-fields select{display:block;width:100%;padding:6px 8px;white-space:normal;color:#f5ffff}
+#operations .work-summary{color:var(--ops-gold);font-size:13px;line-height:1.6;padding:10px 12px;background:#06192291;border-left:2px solid #f4ce88;margin:12px 0}
+#operations .work-right button{font-size:14px;padding:7px 9px;flex:1;white-space:nowrap}
+#operations .work-right footer{margin:8px 0 0}
+#operations .work-right .work-publish button{background:transparent;color:#aae2dd}
+#operations .work-confirm{padding:12px;background:#09212e}
+#operations .work-import{margin:6px 0 16px}
+#operations .work-import input{flex:1}
+#operations .work-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:20px}
+#operations .work-card{display:block;background:#091d27;padding:12px;border:var(--ops-line)}
+#operations .work-card strong{display:block;margin-top:9px}
+#operations .work-card footer{margin:10px 0 0}
+#operations .work-card button{font-size:13px;min-height:34px;flex:1;padding:5px}
+#operations.is-studio>output:not(:empty){position:sticky;bottom:0;background:#102d37;z-index:1;padding:8px 10px;border:var(--ops-line)}
+@media(min-width:861px) and (max-height:810px){
+  #operations.is-studio{max-height:96dvh;padding:15px 22px}
+  #operations.is-studio .ops-mark{display:none}
+  #operations.is-studio .work-nav{margin-bottom:10px;padding-bottom:10px}
+  #operations.is-studio .work-board{max-width:min(100%,86vh);margin:auto}
+  #operations .work-fields{gap:6px 8px}
+  #operations .work-right select,#operations .work-right button{min-height:34px}
+}
+@media(max-width:860px){
+  #operations .work-grid{grid-template-columns:minmax(0,1fr)}
+  #operations .work-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #operations.is-studio{padding:15px}
+  #operations .work-nav button{font-size:13px;padding:5px 8px}
+}
+@media(max-width:555px){
+  #operations .work-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #operations .work-nav button:last-child{margin-left:0}
+  #operations .work-tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #operations .work-tools button{flex-direction:row;gap:3px}
+  #operations .work-tools svg{height:18px;width:18px}
+  #operations .work-cards{grid-template-columns:1fr}
+  #operations .work-right button{font-size:13px;padding:7px 4px}
+  #operations .work-fields select{font-size:13px;padding:5px 3px;text-overflow:ellipsis}
+}

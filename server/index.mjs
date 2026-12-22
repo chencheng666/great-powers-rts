@@ -1,3 +1,4 @@
+import { CommunityWorks } from './workshop.mjs';
 import { JiujiAnalytics } from './jiuji-analytics.mjs';
 import { PlayerAnalytics } from './player-analytics.mjs';
 import { AdminAccess, playerCSV } from './admin-access.mjs';
@@ -25,6 +26,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
   const cookieName=maxPlayers===6?'gp_six_guest':'gp_guest',cookiePath=maxPlayers===6?'/candidate':'/';
   const accounts = new Accounts(directory,{cookieName}), rooms = new Map(), peers = new Map(), requests = new SessionRateLimit();
   const analytics = new PlayerAnalytics(directory), jiujiAnalytics = new JiujiAnalytics(resolve(directory,'jiuji')), admin = new AdminAccess(adminPasswordHash);
+  const workshop=maxPlayers===2?new CommunityWorks(directory):null;
   const feedbackRequests = new SessionRateLimit({limit:5,windowMs:3600000,capacity:2048});
   const telemetryRequests = new SessionRateLimit({limit:240,capacity:2048}), newVisitors = new SessionRateLimit({limit:40,capacity:2048});
   const send = (ws, value) => { if (ws?.readyState === WebSocket.OPEN && ws.bufferedAmount < 512*1024) ws.send(JSON.stringify(value)); };
@@ -71,6 +73,10 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
       if (url.pathname === '/api/health') return json(200, { ok: true, version:GAME_VERSION, build:BUILD_ID, protocol, maxPlayers,rooms: rooms.size, battles: [...rooms.values()].filter(r => r.game?.running).length });
       const secure = origin.startsWith('https:') || extraOrigins.has(req.headers.origin) && req.headers.origin.startsWith('https:');
       const readBody = async (limit = 8192) => { let text=''; for await (const chunk of req) { text+=chunk; if(Buffer.byteLength(text)>limit)throw Error('请求过大'); } return JSON.parse(text); };
+      if (url.pathname === '/api/workshop' && workshop) {
+        const visitor=analytics.player(req.headers.cookie)?.id||req.socket.remoteAddress;
+        return await workshop.request({req,json,allowed,readBody,visitor});
+      }
       if (url.pathname === '/api/download-counts' && req.method === 'GET') return json(200, { counts: analytics.downloadCounts(), scope: '本站下载跳转次数，自功能启用后累计' });
       if (url.pathname === '/api/download' && req.method === 'GET') {
         const key = url.searchParams.get('file'), manifest = JSON.parse(await readFile(resolve(root,'downloads/manifest.json'),'utf8'));
@@ -296,7 +302,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
   },50);
   const heartbeat=setInterval(()=>wss.clients.forEach(ws=>{if(!ws.alive||ws.bufferedAmount>2*1024*1024)ws.terminate();else{ws.alive=false;ws.ping();}}),15000);
   const diagnosticsCleanup = setInterval(() => { try { analytics.pruneDiagnostics();jiujiAnalytics.pruneDiagnostics(); } catch (error) { console.error('诊断记录清理失败', error); } }, 86400000); diagnosticsCleanup.unref();
-  server.on('close',()=>{clearInterval(diagnosticsCleanup);clearInterval(timer);clearInterval(heartbeat);wss.clients.forEach(ws=>ws.terminate());wss.close();analytics.close();jiujiAnalytics.close();accounts.db.close();});
+  server.on('close',()=>{clearInterval(diagnosticsCleanup);clearInterval(timer);clearInterval(heartbeat);wss.clients.forEach(ws=>ws.terminate());wss.close();workshop?.close();analytics.close();jiujiAnalytics.close();accounts.db.close();});
   return { server, rooms, accounts, wss, analytics, jiujiAnalytics };
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

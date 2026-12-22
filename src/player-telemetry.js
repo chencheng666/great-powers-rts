@@ -3,7 +3,7 @@ import { errorDetail, resourceDetail } from './client-diagnostics.js';
 const sessionId = environment => environment.crypto?.randomUUID?.() || `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,14)}`;
 export function telemetryContext(game) {
   if (!game) return null;
-  return { battleId: game.battleId, mode: game.spectator ? 'spectator' : game.online ? game.playerCount === 6 ? 'candidate' : 'online' : game.challenge ? 'challenge' : game.sandbox ? 'sandbox' : 'single', mapId: game.mapId, faction: game.players[0]?.faction, outcome: game.running ? null : game.winner === 'draw' ? 'draw' : game.winner === 0 ? 'win' : 'loss' };
+  return { battleId: game.battleId, mode: game.spectator ? 'spectator' : game.online ? game.playerCount === 6 ? 'candidate' : 'online' : game.challenge ? 'challenge' : game.sandbox || game.customMission ? 'sandbox' : 'single', mapId: game.mapId, faction: game.players[0]?.faction, outcome: game.running ? null : game.winner === 'draw' ? 'draw' : game.winner === 0 ? 'win' : 'loss' };
 }
 export class PlayerTelemetry {
   constructor({ version, desktop = false, enabled = true, getGame = () => null, environment = globalThis, now = () => performance.now() } = {}) {

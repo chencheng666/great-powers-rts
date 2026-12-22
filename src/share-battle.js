@@ -1,6 +1,7 @@
 import { battleReport } from './battle-report.js';
 import { clockText } from './action-replay.js';
 import { weeklyRule, legalWeek } from './weekly.js';
+import { parseWork } from './workshop.js';
 import { NATION_OUTCOMES } from './nation-campaign.js';
 import { COOP_STEPS } from './cooperative.js';
 
@@ -10,6 +11,7 @@ export function missionCode(week) {
   return 'DG6-W'+String(week).padStart(4,'0');
 }
 export function parseMissionCode(input) {
+  if(typeof input==='string'&&input.length<=144&&input.trim().startsWith('DG6-M1-')){parseWork(input.trim());return {workCode:input.trim(),mapId:'valley'};}
   if(typeof input!=='string'||input.length>50)throw Error('挑战码格式有误');
   const code=input.normalize('NFKC').trim().toUpperCase();
   if(code==='DG6-SEA')return {convoyRun:true};
