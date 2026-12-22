@@ -1,0 +1,178 @@
+import { UNITS } from './data.js';
+import { ActionReplay, mountReplay, clockText } from './action-replay.js';
+import { canEscort, orderEscort, cancelEscort, convoyForecast, escortPlan, ESCORT_NAMES, ESCORT_LIMIT } from './convoy-command.js';
+
+const ships = g=>g.activeUnits(0).filter(u=>UNITS[u.type].tags.includes('ship')&&!u.freight&&!u.reinforcement);
+const percentage=n=>Math.max(0,Math.min(100,Math.round(n)));
+const strength=u=>percentage(100*u.hp/u.maxHp);
+const service=u=>u.fuelReturn||u.fuelServiceId||u.order?.type==='rearm';
+const ready=u=>!service(u)&&strength(u)>=65&&(u.fuel??100)>=35&&u.ammo!==0;
+const btn=(action,label,active=false)=>`<button type="button" data-ops="${action}" class="${active?'ops-main':''}">${label}</button>`;
+const point=(id,label)=>`<button data-focus-id="${id}">${label} ↗</button>`;
+
+function routeLine(g,sea) {
+  const route=convoyForecast(g,sea);
+  const label=sea?'海运':'空运';
+  if(!route)return `<div class="ops-route"><strong>${label}</strong><span>${sea&&g.convoy?.run?.launched>=3?'本轮已发完':'无可用站点'}</span></div>`;
+  const {cargo,status,value,home,eta,wait}=route;
+  return `<div class="ops-route"><strong>${label}<small>＋${value}</small></strong><span>${status}${wait?' · '+wait+' 秒':''}
+    <small>${eta===null?'恢复后重新估算':'预计 '+eta+' 秒后到账'}</small></span>${point(cargo?.id||home.id,cargo?'跟进':'定位')}</div>`;
+}
+
+function convoyHTML(g) {
+  const c=g.convoy, r=c?.run, task=c?.task;
+  const order = task ? task.members.map(m=>({...m,unit:g.getEntity(m.id)})) : escortPlan(g);
+  const options=order.map(({role,unit:u,seconds,fuel})=>u?`<label class="ops-team">
+    ${task?'':`<input type="checkbox" name="post" value="${role}" checked>`}
+    <span>${ESCORT_NAMES[role]}<small>${UNITS[u.type].name}${u.owner?' · 友方 '+(u.owner+1):''}</small></span>
+    <span>${task?'耐久 '+strength(u)+'%':seconds+' 秒到位'}<small>${u.fuel==null?'步行':Math.floor(u.fuel)+'% 油'+(fuel?' / 需 '+fuel+'%':'')}</small></span></label>`:
+    `<div class="ops-team unavailable">${ESCORT_NAMES[role]}<small>${role==='ally'?'队友忙于防守或距离较远':'暂无空闲单位'}</small></div>`).join('');
+  return `<div class="ops-split"><div><h3>${r?'雪松桥护航':'运输预测'}</h3>
+    ${r?`<p>在三分钟内保住港口和指挥中心，让三艘货船中至少两艘卸货。每班都要重新安排护航。</p>
+    <div class="ops-stats"><b>${r.delivered} / 2 已到</b><span>${r.lost} 损失</span><span>剩 ${clockText(Math.max(0,ESCORT_LIMIT-g.time))}</span></div>`:''}
+    ${routeLine(g,true)}${routeLine(g,false)}
+    <p>按直线航程和卸货进度估算。绕行、排队、遇袭都会延迟到账。</p>
+    <div class="ops-log">${(c?.history||[]).slice(-3).reverse().map(e=>`<div>${clockText(e.time)}　${e.value?'货船抵港　＋'+e.value:'货船损失'}　${e.escorted.length} 支护航</div>`).join('')}</div></div>
+    <div><h3>${task?'正在护航':'本班护航'}</h3><p>${task?'补给和手动指令优先，受损单位由同类空闲部队接替。':'勾选要派出的部队。保留已有命令和返航所需的动力。'}</p>
+    ${options||'<p>等待可用航线。</p>'}
+    <footer>${task?btn('release','解除护航'):order.some(m=>m.unit)?btn('send','派出护航编队',true):''}
+    ${convoyForecast(g)?.cargo?btn('chase','随船查看'):btn('port','前往港口')}</footer></div></div>`;
+}
+
+function fleetHTML(g) {
+  const all=ships(g);
+  return `<h3>水面与水下舰队</h3><p>可战 ${all.filter(ready).length} 艘，共 ${all.length} 艘。点击舰名定位，单独派回整备会解除该舰的护航任务。</p>
+    <footer>${all.length?btn('navy','选中可战舰艇',true)+btn('service','整备低油或空弹舰艇'):'在港口申请舰艇增援。'}</footer>
+    ${all.map(u=>`<div class="ops-route">${point(u.id,UNITS[u.type].name)}<span>船体 ${strength(u)}%　${u.fuel==null?'':'油 '+Math.floor(u.fuel)+'%'}　弹 ${u.ammo??'—'}
+      <small>${service(u)?'正在整备':g.convoy?.task?.members.some(m=>m.id===u.id)?'护航中':u.order?'执行指令':'待命'}</small></span>
+      <button data-service="${u.id}" ${service(u)?'disabled':''}>整备</button></div>`).join('')}`;
+}
+
+export function operationsUI(state,{start,toast,refresh,planning,candidateMode}) {
+  const root=document.getElementById('operations');
+  const entry=document.getElementById('ops-entry'), hud=document.getElementById('ops-hud');
+  const view=root.querySelector('.ops-view'),title=root.querySelector('h2'),nav=root.querySelector('nav');
+  const message=root.querySelector('output');
+  let session=null, tab='', releaseView, replay=new ActionReplay();
+  entry.hidden=candidateMode;
+  function close() {
+    releaseView?.();releaseView=null;
+    if(root.open)root.close();
+    if(session&&session.game===state.game&&session.game.running&&!session.game.online)session.game.paused=session.paused;
+    session=null;tab='';
+    state.keys.clear();state.edgeScroll.reset();
+  }
+  root.addEventListener('cancel',e=>{e.preventDefault();close();});
+  root.addEventListener('keydown',e=>e.stopPropagation());
+  function open(which) {
+    const g=state.game;
+    if(!root.open){
+      if(which!=='hub'&&g){
+        if(planning()){toast('请先结束战术暂停');return;}
+        session={game:g,paused:g.paused};
+        if(g.running&&!g.online)g.paused=true;
+        state.keys.clear();state.edgeScroll.reset();state.drag=null;
+      }
+      root.showModal();
+    }
+    releaseView?.();releaseView=null;
+    tab=which;
+    message.textContent='';
+    title.textContent=session?(g.running?'联合指挥':'作战复盘'):'战区行动';
+    const tabs=session?[...(canEscort(g)&&g.running?[['convoy','运输与护航']]:[]),...(g.running&&!g.online&&g.map.water?[['fleet','舰队']]:[]),['replay','最近 30 秒']]:[];
+    nav.innerHTML=tabs.map(([key,text])=>btn(key,text,which===key)).join('');
+    root.querySelector('.ops-mark').textContent=session?g.online?'联机进行中 · 不暂停':g.running?'指挥时间已暂停':'任务记录':'大国崛起　／　特别行动';
+    if(which==='hub'){
+      view.innerHTML=`<div class="ops-tiles"><button data-ops="start-convoy" class="ops-card is-sea">
+      <small>联合指挥　／　3 分钟</small><b>雪松桥护航</b><span>派出护卫舰和战机，护送三艘货船进港。</span></button></div>`;
+    }else if(which==='convoy')view.innerHTML=convoyHTML(g);
+    else if(which==='fleet')view.innerHTML=fleetHTML(g);
+    else if(which==='replay')releaseView=mountReplay(view,replay,state.renderer,g);
+    view.scrollTop=0;
+    root.scrollTop=0;
+  }
+  function focus(u,select=false){
+    if(!u){message.textContent='目标当前不可用';return;}
+    close();
+    state.renderer.centerOn(u.x,u.y);
+    if(select&&u.owner===0){state.game.selectEntity(u);refresh();}
+  }
+  function action(fn) {
+    const g=state.game;
+    if(!session||session.game!==g||!g.running||g.online||session.paused||g.isControlLocked(0)){
+      message.textContent='战局暂停或指令受限，暂时无法调度';return;
+    }
+    g.paused=false;
+    try{fn();}finally{if(session)g.paused=true;}
+    refresh();
+  }
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b||b.disabled)return;
+    const g=state.game,key=b.dataset.ops;
+    if(key==='close')return close();
+    if(['hub','convoy','fleet','replay'].includes(key))return open(key);
+    if(key==='start-convoy'){close();return start({convoyRun:true});}
+    if(!session||!g)return;
+    if(b.dataset.focusId)return focus(g.getEntity(+b.dataset.focusId),tab==='fleet');
+    if(key==='port')return focus(g.ownedBuildings(0,'dock')[0]);
+    if(key==='chase'){
+      const cargo=convoyForecast(g)?.cargo;
+      if(cargo){focus(cargo);state.renderer.startField(false,cargo);}
+      return;
+    }
+    action(()=>{
+      if(key==='send'){
+        const roles=Array.from(view.querySelectorAll('input:checked'),box=>box.value);
+        if(!orderEscort(g,roles)){message.textContent='请至少勾选一支可用部队';return;}
+        const route=convoyForecast(g);focus(route.cargo||route.target);toast('已派出本班护航编队，手动指挥优先');
+      }
+      if(key==='release'){cancelEscort(g);open('convoy');}
+      if(key==='navy'){
+        const units=ships(g).filter(ready);
+        if(!units.length){message.textContent='当前没有可战舰艇';return;}
+        g.selected=units.map(u=>u.id);focus(units[0]);
+      }
+      if(key==='service'||b.dataset.service){
+        let n=0;
+        for(const u of ships(g)){
+          if(service(u)||(key==='service'?(u.fuel??100)>35&&u.ammo!==0:u.id!==+b.dataset.service))continue;
+          if(g.requestResupply(u)||service(u)){g.overrideEscort(u);n++;}
+        }
+        open('fleet');message.textContent=n?'已安排 '+n+' 艘舰艇整备':'没有需要整备的舰艇，或缺少可用港口';
+      }
+    });
+  });
+  function board() {
+    const g=state.game;
+    if(!g||!g.running||planning()||!document.getElementById('modal').classList.contains('hidden'))return;
+    open(canEscort(g)?'convoy':g.map.water&&!g.online?'fleet':'replay');
+  }
+  entry.onclick=()=>open('hub');
+  hud.onclick=board;
+  document.getElementById('modal-content').addEventListener('click',e=>{
+    if(e.target.closest('[data-ops-replay]')&&state.game)open('replay');
+  });
+  function sync(g) {
+    hud.hidden=!g.running||!!state.renderer?.field||planning();
+    if(hud.hidden)return;
+    const r=g.convoy?.run;
+    const short=r?`护航 ${r.delivered}/2 · ${clockText(Math.max(0,ESCORT_LIMIT-g.time))}`:canEscort(g)?'联合指挥':'战区';
+    const f=r&&convoyForecast(g);
+    const detail=f?(f.cargo&&!g.convoy.task?'待护航':f.reason||f.status):'';
+    const text=short+(detail?'　'+detail:'');
+    if(hud.textContent!==text)hud.textContent=text;
+    hud.classList.toggle('needs-escort',!!f&&!g.convoy.task&&f.wait<=12);
+  }
+  return {open,board,close,sync,
+    record:g=>replay.record(g),
+    begin(g,fresh){replay=new ActionReplay();replay.record(g);sync(g);
+      if(fresh&&g.convoy?.run){const p=g.ownedBuildings(0,'dock')[0];state.renderer.centerOn(p.x,p.y);open('convoy');}
+    },
+    review(g){replay.record(g,true);hud.hidden=true;},
+    result(g){
+      const r=g.convoy?.run;
+      return (r?`<p>雪松桥护航 · 已抵港 ${r.delivered} 艘，损失 ${r.lost} 艘。海运到账 ${g.logistics[0].seaDelivered||0} 资金。</p>`:'')+
+        '<button class="secondary-btn" data-ops-replay>复盘最近 30 秒</button>';
+    }
+  };
+}

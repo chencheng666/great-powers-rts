@@ -19,6 +19,7 @@ export const commandQueue = {
     const slots = moveSlots(this, planned, x, y);
     for (const u of eligible) {
       if (u.escort) stopEscortMove(u);
+      this.overrideEscort?.(u);
       delete u.jointMission; delete u.escort; delete u.coverStopped;
       const goal = slotGoal(slots.get(u.id));
       const order = { type: attackMove ? 'attackMove' : 'move', ...goal, ...(units.length > 1 ? { formation: true } : {}) };

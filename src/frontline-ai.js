@@ -6,7 +6,7 @@ import { snowLandConnected } from './snow-to-sea.js';
 import { knownThreats, retreatAIUnits } from './tactical-ai.js';
 import { fuelEnabled, fuelProfile, fuelUnitAvailable } from './fuel-rules.js';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const busy=u=>!!u.reinforcement||u.fuelReturn||u.fuelServiceId||u.deliveryUntil>0&&u.deliveryUntil>u._aiTime||['rearm','restock','board','capture','defuse','collect'].includes(u.order?.type)||u.nuclearEvadeUntil>u._aiTime;
+const busy=u=>u.order?.convoy||!!u.reinforcement||u.fuelReturn||u.fuelServiceId||u.deliveryUntil>0&&u.deliveryUntil>u._aiTime||['rearm','restock','board','capture','defuse','collect'].includes(u.order?.type)||u.nuclearEvadeUntil>u._aiTime;
 
 export const frontlineAI = {
   frontlineCount(side,type) {
@@ -14,7 +14,7 @@ export const frontlineAI = {
       this.ownedBuildings(side).reduce((n,b)=>n+b.queue.filter(t=>t===type).length+Number(b.active?.type===type),0);
   },
   frontlineAIOrder(u,type,goal) {
-    if(!goal)return;
+    if(!goal||u.order?.convoy||this.convoy?.run&&u.temporaryUntil)return;
     // 相同目标保留已有路径，不能每次思考都清空跨桥和跨海导航。
     if(u.order?.type===type&&distance(u.order,goal)<100)return;
     u.order={type,x:goal.x,y:goal.y};u.path=[];u.pathTimer=0;

@@ -24,6 +24,7 @@ export const combatStanceCommands = {
       u.combatStance = stance; changed = true;
       delete u.coverStopped;
       if (stance === 'free') continue;
+      this.overrideEscort?.(u);
       delete u.escort; delete u.jointMission;
       // 整备及登乘属于玩家明确安排的保障行动，不被姿态开关中断。
       if (!['rearm', 'board'].includes(u.order?.type)) u.order = null;

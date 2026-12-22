@@ -47,6 +47,7 @@ export const logisticsEconomy = {
   },
 
   launchFreight(side, sea = false) {
+    if (sea && side===0 && this.convoy?.run?.launched>=3) return null;
     if (this.players[side]?.eliminated) return null;
     if (sea && !theaterFreightReady(this)) return null;
     if (isIslandWatch(this) && (sea && !watchSummary(this).connected || !sea)) return null;
@@ -63,6 +64,7 @@ export const logisticsEconomy = {
       if (sea) Object.assign(u.freight, { batch: ++control.dispatched, lane: control.lane, leg: 0 });
       else control.airDispatched++;
     }
+    if (sea && side===0) this.noteConvoyLaunch?.(u);
     return u;
   },
 
@@ -196,6 +198,7 @@ export const logisticsEconomy = {
       if (control.receipts.includes(f.batch) || control.lostBatches.includes(f.batch)) { f.value = 0; f.phase = 'outbound'; return; }
       control.receipts.push(f.batch);
     }
+    if (sea && u.owner===0) this.noteConvoyDelivery?.(u);
     const points = this.relay ? recordRelayDelivery(this, u.owner, sea, f.value) : 0;
     this.players[u.owner].credits += f.value;
     this.logistics[u.owner].delivered += f.value;

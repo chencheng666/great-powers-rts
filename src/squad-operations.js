@@ -211,6 +211,7 @@ export const squadOperations = {
     let slot = 0;
     for (const u of followers) {
       while (used.has(slot)) slot++;
+      this.overrideEscort?.(u);
       delete u.jointMission; delete u.coverStopped;
       u.escort = { leaderId, slot: slot++, nextAt: 0 };
       u.orderQueue = []; u.resumeOrder = null;

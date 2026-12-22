@@ -83,6 +83,7 @@ export class TacticalPlan {
     if (error) return error;
     const g = this.game;
     for (const {unit:u, orders} of this.routes.values()) {
+      g.overrideEscort?.(u);
       delete u.escort; delete u.jointMission; delete u.coverStopped;
       if (g.commandVersion===1 && u.fuel>0) {
         u.fuelOverrideUntil=g.time+12; delete u.fuelReturn; delete u.fuelServiceId;

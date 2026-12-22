@@ -1,0 +1,70 @@
+#app #ops-entry{flex:1.35;border:1px solid #9ddbd99e;background:#0c2a32de;color:#dcfffc;white-space:nowrap}
+#app #ops-entry:hover{background:#17515b}
+#app #ops-hud{position:absolute;z-index:7;left:50%;transform:translateX(-50%);top:14px;display:flex;align-items:center;gap:9px;min-height:36px;padding:6px 14px;color:#ddfffa;font-weight:650;font-size:13px;background:linear-gradient(110deg,#13323cef,#101f2bef);border:1px solid #86dedc96;border-radius:4px;box-shadow:0 3px 16px #03142336;white-space:nowrap}
+#ops-hud:not([hidden]) ~ #toast-container{top:58px!important;pointer-events:none}
+@media(max-width:1160px){#ops-hud:not([hidden]) ~ #toast-container{top:106px!important}}
+#app #ops-hud::before{content:'J';padding:1px 4px;font:600 12px/1.2 monospace;border:1px solid #b2e4db77;color:#9dfff3;border-radius:3px}
+#app #ops-hud.needs-escort{border-color:#f2c989;color:#ffe19c}
+#app #ops-hud[hidden],#app #ops-entry[hidden],#operations [hidden]{display:none!important}
+#operations{--ops-line:1px solid #afdbdf33;--ops-gold:#f2cd8a;--ops-aqua:#86e3d9;position:fixed;inset:0;margin:auto;width:min(926px,95vw);max-height:92dvh;box-sizing:border-box;color:#f4f8f7;border:1px solid #79b0b67a;border-radius:9px;padding:clamp(16px,3.4vw,36px);background:linear-gradient(135deg,#142e36,#0c202a 48%,#0a1b25);box-shadow:0 26px 100px #020b14aa;font:15px/1.55 system-ui,"PingFang SC",sans-serif;overflow:auto;overscroll-behavior:contain;scrollbar-color:#426163 transparent}
+#operations::backdrop{background:#031118b8;backdrop-filter:blur(5px)}
+#operations :is(h2,h3,p,small){margin:0;letter-spacing:0}
+#operations h2{font-size:clamp(23px,3vw,32px);letter-spacing:.03em;line-height:1.3}
+#operations header,#operations .ops-stats,#operations .ops-play>div,#operations .ops-route,#operations .ops-team{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#operations header{padding-bottom:18px}
+#operations .ops-mark{font-size:12px;letter-spacing:.14em;font-weight:600;color:var(--ops-gold);margin-bottom:5px}
+#operations :is(button,input,select,textarea){font:inherit;letter-spacing:0;box-sizing:border-box;min-width:0}
+#operations button,#operations select,#operations input:not([type="range"],[type="checkbox"],[type="radio"]),#operations textarea{display:inline-flex;justify-content:center;align-items:center;gap:6px;min-height:39px;padding:7px 13px;font-size:14px;background:#153542;border:1px solid #92ccc950;color:#e4f6f6;border-radius:4px;line-height:1.4;cursor:pointer}
+#operations button:hover:not(:disabled){background-color:#225361;border-color:#91d7d1}
+#operations button:disabled{opacity:.48;cursor:default}
+#operations button.ops-main{font-weight:700;color:#03222a;background:var(--ops-gold);border-color:var(--ops-gold)}
+#operations button.ops-main:hover:not(:disabled){background:#ffe2aa;color:#05222a}
+#operations :focus-visible{outline:2px solid #79fff4;outline-offset:3px}
+#operations nav,#operations footer{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#operations nav:not(:empty){margin:0 0 17px;padding-bottom:14px;border-bottom:var(--ops-line)}
+#operations footer{margin:16px 0 6px}
+#operations .ops-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(18px,3.5vw,36px)}
+#operations .ops-split>div{min-width:0}
+#operations .ops-split>div+div{border-left:var(--ops-line);padding-left:clamp(18px,3.5vw,36px)}
+#operations h3{font-size:19px;color:#fff;font-weight:650;margin-bottom:9px}
+#operations p{color:#bbd0d5;font-size:14px;line-height:1.8;margin:6px 0 14px}
+#operations .ops-stats{padding:10px 12px;background:#07171f96;color:var(--ops-aqua);font-variant-numeric:tabular-nums}
+#operations .ops-team,#operations .ops-route{border-bottom:var(--ops-line);padding:12px 0}
+#operations .ops-route span,#operations .ops-team span:first-of-type{flex:1}
+#operations small{display:block;font-size:13px;margin-top:3px;font-weight:400;color:#a8c5cb}
+#operations .ops-route strong{color:var(--ops-aqua);min-width:54px}
+#operations .ops-route button{color:#b6f7f2}
+#operations .ops-team input{width:18px;height:18px;margin:0;accent-color:var(--ops-aqua)}
+#operations .ops-team span:last-child{text-align:right;color:var(--ops-aqua)}
+#operations .ops-team.unavailable{color:#9ab3b8}
+#operations .ops-log{color:#d7d69b;font-size:13px}
+#operations .ops-play canvas{width:100%;max-height:46vh;object-fit:contain;display:block;background:#071620;border:var(--ops-line);margin-bottom:14px}
+#operations .ops-play input{flex:1;accent-color:#ecc887;cursor:pointer}
+#operations .ops-play output{font-variant-numeric:tabular-nums;font-size:14px}
+#operations>output:not(:empty){display:block;color:var(--ops-gold);margin-top:12px}
+#operations .ops-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#operations .ops-card{position:relative;isolation:isolate;overflow:hidden;min-height:160px;display:flex;flex-direction:column;text-align:left;align-items:flex-start;justify-content:flex-end;padding:18px 20px;gap:5px;border-radius:6px;background-color:#183844}
+#operations .ops-card:before{content:'';position:absolute;z-index:-1;inset:0;background-image:linear-gradient(7deg,#05131efc 0%,#061922ba 39%,#0517230d),var(--image);background-size:cover;background-position:center;transition:transform .24s ease}
+#operations .ops-card:hover:before{transform:scale(1.05)}
+#operations .ops-card.is-sea{--image:url('../assets/official/frontline/river.webp')}
+#operations .ops-card b{font-size:23px;line-height:1.25}
+#operations .ops-card small{font-size:12px;letter-spacing:.09em;color:var(--ops-gold)}
+#operations .ops-card span{color:#d8ebed;font-size:14px}
+@media(max-width:1160px){#app #ops-hud{top:62px}}
+@media(max-width:720px){
+  #operations{padding:15px;font-size:14px;max-height:94dvh}
+  #operations .ops-split,#operations .ops-tiles{grid-template-columns:minmax(0,1fr);gap:16px}
+  #operations .ops-split>div+div{padding:0;border-left:0}
+  #operations .ops-route,#operations .ops-team{gap:7px;padding:9px 0}
+  #operations .ops-route strong{min-width:46px}
+  #operations nav,#operations footer{gap:6px}
+  #operations button{font-size:13px;padding:7px 10px;min-height:39px}
+  #operations p{font-size:13px}
+  #operations .ops-card{min-height:128px}
+  #app #ops-hud{left:12px;top:65px;min-height:32px;max-width:56vw;font-size:12px;overflow:hidden;transform:none;padding:6px 9px}
+  #app #ops-hud::before{display:none}
+  .launch-actions:has(#ops-entry:not([hidden])){gap:6px}
+  #app .launch-actions:has(#quick-continue-btn:not([hidden])) button{font-size:14px;padding-inline:6px;white-space:nowrap}
+  #app .launch-actions:has(#quick-continue-btn:not([hidden])) button svg{display:none}
+}
+@media(prefers-reduced-motion:reduce){#operations .ops-card:before{transition:none}}

@@ -1,3 +1,4 @@
+import { initConvoyRun, overrideEscort, tickEscort, checkConvoyRun, noteConvoyLaunch, noteConvoyDelivery } from './convoy-command.js';
 import { newRelay, planRelayFreight, checkRelay } from './tidal-relay.js';
 import { SKIRMISH_LAYOUTS, skirmishSeats, alliedSeats, queueEquipment, startProduction } from './skirmish.js';
 import { harborPoint } from './cai-harbor-layout.js';
@@ -84,6 +85,9 @@ export class Game {
       options = { mapId: 'snowtosea', skirmishLayout: 'teams', victoryMode: 'control', difficulty: 'standard', strategicEnabled: false };
       this.relay = newRelay();
     }
+    if (options.convoyRun && !options.multiplayer && !options.campaignId && !options.challengeId && !relay) {
+      options = {convoyRun:true, mapId:'snowtosea', skirmishLayout:'duel', victoryMode:'control', difficulty:'standard', strategicEnabled:false};
+    }
     this.events = events;
     this.multiplayer = !!options.multiplayer;
     this.battleId = createBattleId();
@@ -157,8 +161,13 @@ export class Game {
     if (!this.multiplayer) this.initChallenge(options.challengeId);
     if (options.sandbox && !this.challenge && !this.multiplayer && this.playerCount === 2) applySandbox(this, options.sandbox);
     this.initSnowCampaign(options.campaignId);
+    if (options.convoyRun && !this.multiplayer && !this.challenge && !this.campaign) initConvoyRun(this);
     this.updateFog();
   }
+
+  overrideEscort(u) { overrideEscort(this,u); }
+  noteConvoyLaunch(u) { noteConvoyLaunch(this,u); }
+  noteConvoyDelivery(u) { noteConvoyDelivery(this,u); }
 
   makePlayer(side, faction) {
     return { side, faction, credits: this.map.startingCredits || 1550, powerIn: 0, powerOut: 0, controlScore: 0, buildQueue: null, abilityCharge: 0, abilityCooldown: 0, shieldUntil: 0, nuclearCharge:0,nuclearSpent:false,nuclearPending:null,aiPlanIndex: 0, aiUnitCount: 0, aiAirUnitCount: 0, aiNavyUnitCount: 0, aiEngineerRetryAt: this.difficulty.engineerStart, aiScoutRetryAt: 30, aiGhostRetryAt: 65, unitCount: 0 };
@@ -198,6 +207,7 @@ export class Game {
     game.battleStats = copy.state.battleStats || createBattleStats(game.time,game.playerCount);
     game.battleStats.unitLosses ||= createLossBreakdown(game.time,game.playerCount);
     game.challenge = copy.state.challenge;
+    if (copy.state.convoy) game.convoy = copy.state.convoy;
     if (copy.state.relay) game.relay = copy.state.relay;
     game.sandbox = copy.config.sandbox ? { ...copy.config.sandbox } : null;
     // 旧战局不凭空追加可领奖的物资；新局和新存档才包含资源争夺点。
@@ -577,6 +587,7 @@ export class Game {
     if(side===0)this.commandIssued=true;
     const slots = moveSlots(this, selectedUnits, x, y, patrol);
     selectedUnits.forEach(u => {
+      this.overrideEscort(u);
       delete u.jointMission; delete u.escort; delete u.coverStopped; u.orderQueue = [];
       const goal = slotGoal(slots.get(u.id));
       if (patrol) {
@@ -608,6 +619,7 @@ export class Game {
     if(this.isControlLocked(side))return false;
     if (this.selected.some(id => this.getEntity(id)?.kind === 'unit')) this.events.voice?.('stopOrder');
     this.selected.map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && !FREIGHT_TYPES.includes(e.type)).forEach(u => {
+      this.overrideEscort(u);
       delete u.jointMission; delete u.escort;
       if (!this.multiplayer && u.type === 'rifle') u.coverStopped = true;
       if (this.commandVersion === 1 && side === 0 && u.fuel > 0) {
@@ -750,6 +762,7 @@ export class Game {
     }
     }
     if (this.selected.some(id => !this.getEntity(id) || this.getEntity(id).embarkedIn)) { this.selected = this.selected.filter(id => this.getEntity(id) && !this.getEntity(id).embarkedIn); this.events.selection?.(); }
+    tickEscort(this);
     this.checkVictory(dt);
     this.entityLookup=null;this.combatIndex=null;
   }
@@ -1007,7 +1020,7 @@ export class Game {
     // 攻击移动在接近掩体前仍会迎敌，最后一小段才优先抢占分配的位置。
     const takingCover = !!u.order?.takeCover && (u.order.type === 'move' || distance(u, u.order) <= 120);
     const holdingDrone = supportsDroneAutonomy(u) && u.droneRole === 'hold';
-    const guarding = combatStance(u) === 'guard' || !!u.escort || !!u.coverStopped || !!holdCover || takingCover;
+    const guarding = u.order?.convoy || combatStance(u) === 'guard' || !!u.escort || !!u.coverStopped || !!holdCover || takingCover;
     const acquisition = guarding ? d.range : u.order?.type !== 'move' && !holdingDrone ? d.tags.includes('artillery') ? Math.max(d.sight, d.range) : d.sight : d.range * 0.85;
     if (!target) target = this.closestEnemy(u, acquisition, u.owner, guarding);
     if (target && coverEnabled && !guarding && !u.order) seekCover(this, u);
@@ -1915,6 +1928,7 @@ export class Game {
   }
 
   checkVictory(dt=0) {
+    if (this.convoy?.run) return checkConvoyRun(this);
     if (this.campaign) { this.updateSnowCampaign(dt); return; }
     if (this.challenge) { this.updateChallenge(dt); return; }
     if (this.map.islandObjective) {

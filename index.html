@@ -49,6 +49,7 @@
       <main class="game-layout">
         <section class="battlefield" id="battlefield" aria-label="即时战略战场">
           <canvas id="game-canvas"></canvas>
+          <button type="button" id="ops-hud" title="战区指挥与复盘（J）" aria-controls="operations" hidden>联合指挥</button>
           <div id="compact-radar" class="compact-radar" hidden></div>
           <div class="camera-tools" aria-label="战场镜头">
             <button id="pan-map-btn" class="icon-btn" title="拖拽地图模式" aria-label="拖拽地图模式" aria-pressed="false"><i data-lucide="move"></i></button>
@@ -148,6 +149,7 @@
             <p id="quick-entry-description" aria-live="polite">与 5 个电脑阵营争夺河谷，护送海空补给抵达前线。</p>
             <div class="launch-actions">
               <button id="quick-start-btn" type="button" aria-describedby="quick-entry-description"><i data-lucide="play"></i><span>开始游戏</span></button>
+              <button type="button" id="ops-entry" aria-controls="operations"><i data-lucide="compass"></i>战区行动</button>
               <button id="quick-continue-btn" type="button" hidden><i data-lucide="folder-open"></i>继续战局</button>
             </div>
           </section>
@@ -241,6 +243,12 @@
       </dialog>
       <dialog id="catalog-dialog" class="catalog-dialog" aria-labelledby="catalog-title"></dialog>
       <dialog id="honor-dialog" class="honor-dialog" aria-labelledby="honor-title"></dialog>
+      <dialog id="operations" aria-labelledby="ops-title">
+        <header><div><small class="ops-mark"></small><h2 id="ops-title">战区行动</h2></div>
+          <button type="button" data-ops="close" aria-label="关闭战区指挥">关闭 ×</button></header>
+        <nav aria-label="战区选项"></nav>
+        <section class="ops-view"></section><output role="status"></output>
+      </dialog>
       <div id="menu-toast-container" class="menu-toast-container" role="status" aria-live="polite"></div>
       <div id="modal" class="modal hidden"><div class="modal-card"><button id="modal-close" class="modal-close icon-btn" title="关闭" aria-label="关闭"><i data-lucide="x"></i></button><div id="modal-content"></div></div></div>
     </div>

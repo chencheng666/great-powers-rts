@@ -1,3 +1,4 @@
+import { operationsUI } from './operations-ui.js';
 import { frontlineUI } from './frontline-ui.js';
 import { MAIN_MAPS, deploymentMap, onlineMap } from './map-discovery.js';
 import { savePhoto } from './field-photo.js';
@@ -88,6 +89,7 @@ import './battle-report.css';
 import './mobile-battle.css';
 import './fan-feedback.css';
 import './frontline.css';
+import './operations.css';
 import './v5.css';
 import './frontline-menu.css';
 import { shouldPanMap, panConsumesClick, touchTransform, touchDragMode, EdgeScroll, advanceMapPan } from './map-gestures.js';
@@ -336,6 +338,7 @@ async function startGame(save = null, onlinePayload = null) {
   catch (error) { handleBattleFailure(error, { save, onlinePayload, startup: true }); }
   finally {
     state.recommendedEntry = false;
+    state.launchOperation = null;
     state.launchRelay = false;
     state.launchVoyage = false;
     state.loading = false;
@@ -387,8 +390,9 @@ async function deployGame(save = null, onlinePayload = null) {
   state.mapId = $('#map-select').value;
   state.victoryMode = document.querySelector('[data-victory].active')?.dataset.victory || 'quick';
   const events = { notice: toast, shot: beep, voice: key => gameAudio.say(key), selection: updateSelection, end: showResult, campaign:showCampaignIntermission };
-  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { tidalRelay:state.launchRelay, skirmishLayout:!state.recommendedEntry&&!candidateMode?$('#skirmish-layout').value:null, strategicEnabled:$('#strategic-enabled').checked,sharedArsenal:$('#shared-arsenal').checked,scienceArsenal:$('#science-arsenal').checked, campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1 });
+  state.game = onlinePayload ? new OnlineGame(onlinePayload, events, onlineClient) : save ? Game.fromSave(save, events) : new Game(state.faction, enemy, events, { tidalRelay:state.launchRelay, skirmishLayout:!state.recommendedEntry&&!candidateMode?$('#skirmish-layout').value:null, strategicEnabled:$('#strategic-enabled').checked,sharedArsenal:$('#shared-arsenal').checked,scienceArsenal:$('#science-arsenal').checked, campaignId:state.launchCampaign, sandbox: state.launchChallenge || state.recommendedEntry ? null : loyalty.settings, challengeId:state.launchChallenge,nuclearEnabled:$('#nuclear-enabled').checked,victoryMode: state.victoryMode, difficulty: state.difficulty, mapId: state.mapId,battlefieldScale:$('#expanded-map').checked?1.5:1, ...state.launchOperation });
   state.launchChallenge = null;state.launchCampaign=null;
+  if(state.launchOperation){state.mapId=state.game.mapId;state.victoryMode=state.game.victoryMode;state.difficulty='standard';}
   if(state.game.campaign || state.game.map.islandObjective){state.mapId=state.game.mapId;state.victoryMode=state.game.victoryMode;}
   if (state.game.challenge) { state.mapId=state.game.mapId; state.victoryMode=state.game.victoryMode;state.difficulty='standard'; }
   if (onlinePayload) { state.faction=state.game.players[0].faction;state.mapId=state.game.mapId;state.victoryMode=state.game.victoryMode;state.difficulty='standard'; }
@@ -423,6 +427,7 @@ async function deployGame(save = null, onlinePayload = null) {
   $('.battlefield').classList.toggle('future', !!state.game.map.future);
   $('#mission-label').textContent = `${state.game.sandbox ? '沙盘演练 · ' : ''}${state.game.map.islandObjective?.name ?? VICTORY_MODES[state.victoryMode].name} · ${state.game.map.name}`;
   if (state.game.challenge) { const d=CHALLENGES[state.game.challenge.id];$('#mission-label').textContent=d.name+' · 战术挑战'; state.renderer.centerOn(d.camera?.x||(state.game.challenge.id==='corridor'?760:1000),d.camera?.y||(state.game.challenge.id==='corridor'?1030:720)); }
+  if (state.game.convoy?.run) $('#mission-label').textContent = '雪松桥护航 · 雪岭入海';
   if (state.game.relay) $('#mission-label').textContent = '潮汐接力 · 雪岭入海';
   $('#minimap-map').textContent = state.game.map.name;
   $('#minimap-sector').textContent = state.game.map.sector;
@@ -459,6 +464,7 @@ async function deployGame(save = null, onlinePayload = null) {
   playerTelemetry.initialDelivered=state.game.logistics?.[0]?.delivered||0;
   playerTelemetry.stage(save?'resumed':'ready',state.game.mapId,playerTelemetry.attempt,state.game);
   frontline.start(state.game,!save && !onlinePayload);
+  operations.begin(state.game,!save && !onlinePayload);
   requestAnimationFrame(now => frame(now, token));
   if (save) showModal('战局已恢复', `<p>${state.game.map.name} · ${seconds(state.game.time)} · ${state.game.faction.name}</p>`, `<button class="primary-btn" data-modal="resume">${icon('play')} 继续作战</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
   if(state.game.campaign&&!save)saveCampaignCheckpoint(true);
@@ -515,6 +521,7 @@ function advanceFrame(now, token) {
   }
   gameAudio.listener = state.renderer;
   state.game.update(dt);
+  operations.record(state.game);
   playerTelemetry.tick(state.game);
   if (loyalty.tick(state.game, !document.hidden)) {
     sandboxNoticePending = true;
@@ -603,6 +610,8 @@ const frontline = frontlineUI(state,{
   stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
+const operations = operationsUI(state,{start:startOperation,toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
+
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
 
 function updateUI(force = false) {
@@ -612,6 +621,7 @@ function updateUI(force = false) {
   const p = g.players[0];
   $('#joint-move-btn').hidden=!commandEnabled(g);
   frontline.sync();
+  operations.sync(g);
   updateRelay(g);
   updateBattleTutorial(g);
   updateAttackAlert();
@@ -629,6 +639,9 @@ function updateUI(force = false) {
   } else if (g.relay) {
     const [home, away] = relayScores(g);
     $('#battle-objective').textContent = `我方 ${home} · 对方 ${away} · 目标 ${RELAY.goal} 分`;
+  } else if (g.convoy?.run) {
+    const r=g.convoy.run;
+    $('#battle-objective').textContent='已到港 '+r.delivered+' 艘 · 损失 '+r.lost+' 艘';
   } else if (g.skirmishLayout) {
     const scores=skirmishSeats(g.mapId,g.skirmishLayout).map(side=>{
       const p=g.players[side], label=side===0?'我方':g.isAlly(0,side)?'友军':'对手';
@@ -1032,6 +1045,7 @@ function requestMainMenu() {
 }
 
 function returnToMenu() {
+  operations.close();
   frontline.reset();
   if(state.game?.running) playerTelemetry.stage('left',state.game.mapId,playerTelemetry.attempt,state.game);
   backgroundPause.cancel();
@@ -1248,11 +1262,18 @@ function showCampaignResult(g,winner){
  showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
-function restartBattle() { if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
+function restartBattle() { if(state.game?.convoy?.run)return startOperation({convoyRun:true}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
 
 function showResult(winner) {
   $('#menu-toast-container').replaceChildren();$('#toast-container').replaceChildren();
   const game=state.game,win=winner===0,draw=winner==='draw';
+  operations.review(game);
+  if(game.convoy?.run){
+    gameAudio.say(win?'victory':'defeat');
+    showModal(win?'护航完成':'航线失守',operations.result(game)+battleReportHTML(game),
+      '<button class="primary-btn" data-modal="restart">再试一次</button><button class="secondary-btn" data-modal="menu">返回主界面</button>','雪松桥护航');
+    state.keys.clear();return;
+  }
   if(game.campaign){showCampaignResult(game,winner);state.keys.clear();return;}
   if (game.challenge) {
     updateUI(true);
@@ -1278,7 +1299,7 @@ function showResult(winner) {
   const award=win&&settlement?honorResultHTML(settlement,game.victoryMode):`<p>${draw?'双方平局。':win?`${game.map.name}由你控制。这场胜利值得庆祝。`:'一场失利不会抹去你的战绩。整备部队，再次出发。'}</p>${!win?'<p>荣誉积分不会减少，已获得的称号始终保留。</p>':''}`;
   showModal(draw?'战役平局':win?missionSuccess ?? '战役胜利':'重整旗鼓',`${game.relay ? relayReport(game) : ''}${award}<p class="result-battle-summary">${game.map.name} · ${game.relay ? '潮汐接力' : VICTORY_MODES[game.victoryMode].name} · ${game.difficulty.name}难度 · ${seconds(game.time)} · 剩余部队 ${game.ownedUnits(0).length} · 油井 ${game.oil.filter(o=>o.owner===0).length} · 信标 ${game.beacons.filter(site=>site.owner===0).length}</p>${error?'<p class="honor-warning" id="honor-save-warning" role="alert"></p>':''}`,`${error?`<button class="secondary-btn" data-modal="retry-honor">${icon('refresh-cw')} 重试保存荣誉</button>`:''}<button class="primary-btn" data-modal="restart">${icon('play')} 再战一局</button><button class="secondary-btn" data-growth-open>成长奖励 / 分享战报</button><button class="secondary-btn" data-modal="honors">${icon('award')} 荣誉档案</button><button class="secondary-btn" data-modal="menu">${icon('house')} 返回主界面</button>`,draw?'战局结束':win?'凯旋归来':'征途仍在继续');
   if(error)$('#honor-save-warning').textContent=error;
-  $('#modal .modal-actions').insertAdjacentHTML('beforebegin', battleReportHTML(game));
+  $('#modal .modal-actions').insertAdjacentHTML('beforebegin', operations.result(game)+battleReportHTML(game));
   if(win)$('#modal').classList.add('victory-result');
   state.keys.clear();updateHonorOverview();
 }
@@ -1464,6 +1485,7 @@ function setupControls() {
     if (event.key === 'Escape' && (document.fullscreenElement || document.webkitFullscreenElement || isDesktop() && $('#fullscreen-btn').getAttribute('aria-pressed') === 'true')) { event.preventDefault(); toggleFullscreen(); return; }
     const g = state.game; if (!g || $('#start-screen').style.display !== 'none') return;
     const key = event.key.toLowerCase();
+    if(key==='j'&&!event.repeat){event.preventDefault();operations.board();return;}
     if (key==='g' && !event.repeat && !g.online && $('#modal').classList.contains('hidden')) {
       event.preventDefault();frontline.toggle();return;
     }
@@ -1780,6 +1802,18 @@ $('#shared-arsenal').addEventListener('change',()=>{const science=$('#science-ar
 setupMapDiscovery();
 if (location.protocol === 'file:') $('#desktop-download-link').href = 'https://www.daguojueqi.site/downloads/';
 setupControls();
+
+function startOperation(options) {
+  if (state.loading || candidateMode) return;
+  state.launchOperation = options;
+  state.launchRelay = false;
+  state.recommendedEntry = true;
+  state.launchChallenge = state.launchCampaign = null;
+  $('#map-select').value = options.mapId||'snowtosea';
+  $('#map-select').dispatchEvent(new Event('change'));
+  $('#difficulty-select').value = 'standard';
+  startGame();
+}
 
 function startRelay() {
   if (state.loading || candidateMode) return;
