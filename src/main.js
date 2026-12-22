@@ -1,3 +1,4 @@
+import { coopProgress, COOP_STEPS } from './cooperative.js';
 import { unitTitle } from './regiment.js';
 import { weekStatus } from './weekly.js';
 import { operationsUI } from './operations-ui.js';
@@ -612,7 +613,7 @@ const frontline = frontlineUI(state,{
   stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
-const operations = operationsUI(state,{start:startOperation,toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
+const operations = operationsUI(state,{start:startOperation,online:()=>onlineClient.open(),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
 
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
 
@@ -654,6 +655,7 @@ function updateUI(force = false) {
     $('#battle-objective').textContent=scores.join(' · ');
   } else if (g.victoryMode === 'control') $('#battle-objective').textContent = `信标积分 ${Math.floor(p.controlScore)} : ${Math.floor(g.players[1].controlScore)} / ${g.controlGoal}`;
   if (g.challenge) { const s=challengeStatus(g);$('#battle-objective').textContent=`${s.definition.name} · 剩余 ${s.seconds} 秒 · ${isIslandWatch(g)?watchSummary(g).status+' · ':g.challenge.operation?theaterSummary(g)+' · ':''}${isLifeline(g)?`海运 ${lifelineSummary(g).delivered} / ${freightRules(g).goal} · `:g.challenge.intel?`情报 ${g.challenge.intel.completed} / ${s.definition.nodes.length} · `:g.challenge.beachhead?`驻守 ${Math.floor(g.challenge.beachhead.hold)} / ${s.definition.holdTime} 秒 · `:''}${s.definition.targetName} ${s.health}%`; }
+  if(g.coop)$('#battle-objective').textContent=COOP_STEPS[g.coop.chapter].name+' · '+coopProgress(g.coop);
   if(g.campaign){const c=campaignSummary(g);$('#battle-objective').textContent=`连续战役 ${c.chapter}/3 · ${c.name} · 驻守 ${c.hold}/${c.holdGoal}秒`;}
   const environmentStatus = $('#environment-status');
   environmentStatus.hidden = !g.map.future;
@@ -678,7 +680,7 @@ function updateUI(force = false) {
   $('#pause-btn').setAttribute('aria-label', g.paused ? '继续作战' : '暂停游戏');
   $('#pause-btn').title = g.paused ? '继续作战' : '暂停游戏';
   $('#minimap-shell').classList.toggle('radar-offline', !g.hasRadarIntel(0));
-  $('#battle-status').textContent = g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待对手重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? '联网对战' : g.relay ? '接力 · 剩余 ' + seconds(Math.max(0, Math.ceil(RELAY.duration - g.time))) : '战斗进行中';
+  $('#battle-status').textContent = g.online && onlineClient.socket?.readyState !== WebSocket.OPEN ? '连接中断，正在重连' : g.online && g.paused ? `等待${g.coop?'队友':'对手'}重连 ${Math.max(0,Math.ceil(((g.room?.deadline||Date.now())-Date.now())/1000))} 秒` : !g.hasPower(0) ? '电力不足' : g.pendingBuilding ? '等待部署建筑' : g.pendingAbility ? '选择技能目标' : g.paused ? '战斗暂停' : g.online ? (g.coop?'双人合作':'联网对战') : g.relay ? '接力 · 剩余 ' + seconds(Math.max(0, Math.ceil(RELAY.duration - g.time))) : '战斗进行中';
   const q = p.buildQueue;
   const activeProducer = g.ownedBuildings(0).find(b => b.active) || g.ownedBuildings(0).find(b => b.queue.length);
   if (g.pendingBuilding) {
@@ -1263,7 +1265,7 @@ function showCampaignIntermission(stageStart=false){
 }
 function showCampaignResult(g,winner){
  if(winner===0)try{localStorage.setItem(CAMPAIGN_RECORD_KEY,JSON.stringify({version:1,battleId:g.battleId,completedAt:Date.now(),time:g.time,faction:g.players[0].faction,retreats:g.campaign.retreats}));}catch(e){toast(`战役已通关，记录保存失败：${e.message}`,true);}
- showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
+ showModal(winner===0?'雪岭入海 · 全线贯通':'战役受挫',`<p>${commandText(g.campaign.reason)}</p><p>完成 ${g.campaign.completed.length}/3 章 · 用时 ${seconds(g.time)} · 撤退重组 ${g.campaign.retreats} 次</p>${operations.result(g)}${battleReportHTML(g)}`,`<button class="primary-btn" data-modal="campaign-stage-load">读取阶段起点</button><button class="secondary-btn" data-modal="campaign-load">读取最近进度</button><button class="secondary-btn" data-modal="restart">重新开始战役</button><button class="secondary-btn" data-modal="menu">返回主界面</button>`);
 }
 
 function restartBattle() { if(state.game?.convoy?.run)return startOperation({convoyRun:true,week:state.game.weekly?.week}); if (state.game?.relay) return startRelay(); state.launchCampaign=state.game?.campaign?'snowline':null;state.launchChallenge=state.game?.challenge?.id;startGame(); }
@@ -1284,7 +1286,13 @@ function showResult(winner) {
     $('#battle-status').textContent=win?'挑战完成':'挑战未完成';
     showChallengeResult(game,win);state.keys.clear();return;
   }
-  if(game.online){gameAudio.say(draw?'draw':win?'victory':'defeat');if(win)gameAudio.celebrate(false);showModal(draw?'战局平局':win?'对战胜利':'重整旗鼓',`<p>${game.map.name} · ${seconds(game.time)} · 战绩由服务器结算</p>${battleReportHTML(game)}`,'<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button><button class="secondary-btn" data-modal="menu">返回主界面</button>');return;}
+  if(game.online&&game.coop){
+    showModal(draw?'合作中止':win?'共同胜利':'防线失守',
+      `<p>山海守望 · ${COOP_STEPS[game.coop.chapter].name} · 双人战役不计入对战胜负</p>${operations.result(game)}${battleReportHTML(game)}`,
+      '<button class="primary-btn" data-modal="online-lobby">返回大厅</button><button class="secondary-btn" data-modal="menu">返回主界面</button>');
+    return;
+  }
+  if(game.online){gameAudio.say(draw?'draw':win?'victory':'defeat');if(win)gameAudio.celebrate(false);showModal(draw?'战局平局':win?'对战胜利':'重整旗鼓',`<p>${game.map.name} · ${seconds(game.time)} · 战绩由服务器结算</p>${operations.result(game)}${battleReportHTML(game)}`,'<button class="primary-btn" data-modal="online-lobby">返回对战大厅</button><button class="secondary-btn" data-modal="menu">返回主界面</button>');return;}
   if (game.sandbox) {
     showModal('沙盘演练结束', `<p>${game.map.name} · ${seconds(game.time)} · ${win?'演练胜利':draw?'演练平局':'演练结束'}</p><p>本局使用指挥官沙盘，不计正常荣誉、挑战或联网战绩。</p>${battleReportHTML(game)}`, '<button class="primary-btn" data-modal="restart">再开一局</button><button class="secondary-btn" data-modal="menu">返回主界面</button>', '自由演练');
     state.keys.clear(); return;

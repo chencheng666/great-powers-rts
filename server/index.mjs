@@ -8,6 +8,7 @@ import { resolve, sep } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
+import { COOP_PROTOCOL, initCooperation, coopMark } from '../src/cooperative.js';
 import { Game } from '../src/game.js';
 import { FACTIONS, MAPS, VICTORY_MODES, supportsNuclearMap } from '../src/data.js';
 import { PROTOCOL_VERSION, SIX_PROTOCOL_VERSION, COMBINED_MAP_CAPABILITY, nickname } from '../src/network-protocol.js';
@@ -33,13 +34,14 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
   const publicRoom = r => ({ code: r.code, host: r.host, config: r.config, status: r.game ? r.game.running ? 'playing' : 'ended' : 'waiting', reason: r.reason || '', deadline: r.deadline || null,allowSpectators:!!r.allowSpectators,spectatorCount:r.spectators?.size||0,members: r.members.map(m => m ? { id: m.user.id, name: m.user.name, faction: m.faction, ready: m.ready, connected: m.controlType==='ai'||!!peers.get(m.user.id),controlType:m.controlType||'human',eliminated:!!r.game?.players[m.seat]?.eliminated } : null) });
   const roomNotice = r => r.members.forEach(m => m && send(peers.get(m.user.id), { type: 'room', room: publicRoom(r) }));
   function snapshot(r, ws, side, start = false,spectator=false) {
-    send(ws, { type: start ? 'battle' : 'snapshot', config: { ...r.config, battleId: r.game.battleId }, seat: side, room: publicRoom(r), spectator,view: battleView(r.game, side, spectator?new Map():r.memory[side],{spectator}) });
+    send(ws, { type: start ? 'battle' : 'snapshot', config: { ...r.config, battleId: r.game.battleId }, seat: side, room: publicRoom(r), spectator,...(r.config.coop?{coopSeat:side}:{}),view: battleView(r.game, r.config.coop?0:side, spectator?new Map():r.memory[side],{spectator}) });
   }
   function end(r, winner, reason) {
     if (r.settled) return;
     r.game.winner = winner; r.game.running = false; r.game.paused = false;
     r.reason = reason; r.settled = true; r.expires = Date.now()+120000;
-    if(maxPlayers===6)accounts.settleMany(r.game.battleId,r.members.map(m=>({...m.user,controlType:m.controlType})),winner);else accounts.settle(r.game.battleId,r.members.map(m=>m.user),winner);
+    // 两名战友的共同战果不写入对手胜负表。
+    if(maxPlayers===6)accounts.settleMany(r.game.battleId,r.members.map(m=>({...m.user,controlType:m.controlType})),winner);else if(!r.config.coop)accounts.settle(r.game.battleId,r.members.map(m=>m.user),winner);
     r.members.forEach((m,side)=>m&&!m.left&&m.controlType!=='ai'&&snapshot(r,peers.get(m.user.id),side));for(const [id,follow]of r.spectators||[])snapshot(r,peers.get(id),follow,false,true);
     roomNotice(r);
   }
@@ -48,7 +50,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
     const side = r.members.findIndex(m => m?.user.id === id);
     if(r.spectators?.has(id)){r.spectators.delete(id);send(peers.get(id),{type:'room',room:null});return;}
     if(maxPlayers===6&&r.game?.running){eliminate(r,side,'认输退出');r.members[side].left=true;send(peers.get(id),{type:'room',room:null});if(!abandonIfEmpty(r))roomNotice(r);return;}
-    if (r.game?.running) end(r, 1-side, '对手认输退出');
+    if (r.game?.running) end(r, r.config.coop?'draw':1-side, r.config.coop?'战友退出，合作结束':'对手认输退出');
     if (r.game) { r.members.forEach(m => send(peers.get(m.user.id), { type: 'room', room: null })); rooms.delete(r.code); }
     else { r.members[side] = null; if (!r.members.some(Boolean)) rooms.delete(r.code); else { r.host=r.members.findIndex(m=>m&&m.controlType!=='ai');if(r.host<0){rooms.delete(r.code);send(peers.get(id),{type:'room',room:null});return;}roomNotice(r); } }
     send(peers.get(id), { type: 'room', room: null });
@@ -161,7 +163,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
             res.setHeader('Set-Cookie', `${cookieName}=${created.token}; HttpOnly; SameSite=Lax; Path=${cookiePath}; Max-Age=2592000${(origin.startsWith('https:') || extraOrigins.has(req.headers.origin) && req.headers.origin.startsWith('https:')) ? '; Secure' : ''}`);
           }
         } else if (req.method !== 'GET') return json(405, { error:'不支持的请求' });
-        return json(200, { user, room: user ? publicRoom(userRoom(user.id) || { code:null, config:null, members:[], host:0 }) : null });
+        return json(200, { coopAvailable:maxPlayers===2, user, room: user ? publicRoom(userRoom(user.id) || { code:null, config:null, members:[], host:0 }) : null });
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return json(405, { error:'不支持的请求' });
       let file = resolve(root, '.'+decodeURIComponent(url.pathname));
@@ -194,7 +196,9 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
   });
   wss.on('connection', (ws, user) => {
     const resumed = userRoom(user.id);
-    const supportsCombinedMap = ws.protocol === COMBINED_MAP_CAPABILITY;
+    const supportsCoop = ws.protocol===COOP_PROTOCOL&&maxPlayers===2;
+    const supportsCombinedMap = ws.protocol === COMBINED_MAP_CAPABILITY || supportsCoop;
+    if(resumed?.config?.coop&&!supportsCoop){ws.close(1008,'双人战役需要刷新网页或更新客户端');return;}
     if (MAPS[resumed?.config?.mapId]?.combinedArms && !supportsCombinedMap) {
       ws.close(1008, '山海会战需要刷新网页或更新客户端');
       return;
@@ -202,7 +206,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
     const old = peers.get(user.id); peers.set(user.id, ws); old?.close(1000, '会话已在另一窗口打开');
     ws.alive = true; ws.on('pong', () => ws.alive = true);
     let seq = 0, tokens = 40, lastRate = Date.now();
-    send(ws, { type:'hello', protocol, user, room:resumed?publicRoom(resumed):null });
+    send(ws, { type:'hello', protocol, coopAvailable:supportsCoop, user, room:resumed?publicRoom(resumed):null });
     if (resumed) { roomNotice(resumed); const side=resumed.members.findIndex(m=>m?.user.id===user.id); if(resumed.game)snapshot(resumed,ws,resumed.spectators?.get(user.id)??side,true,resumed.spectators?.has(user.id)); }
     ws.on('message', raw => {
       try {
@@ -215,15 +219,18 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
           if (r) throw new Error('请先退出当前房间');
           if (rooms.size >= 20) throw new Error('房间已满，请稍后重试');
           if (MAPS[msg.mapId]?.missionOnly||MAPS[msg.mapId]?.singleplayerOnly||maxPlayers===6&&msg.mapId!=='sixfront'||maxPlayers===2&&MAPS[msg.mapId]?.maxPlayers===6|| !Object.hasOwn(MAPS,msg.mapId) || !Object.hasOwn(FACTIONS,msg.faction) || !Object.hasOwn(VICTORY_MODES,msg.victoryMode)) throw new Error('作战配置无效');
+          if (msg.coop!==undefined&&(msg.coop!==true||!supportsCoop||msg.mapId!=='confluence'||msg.victoryMode!=='control'||msg.nuclearEnabled))throw Error('双人战役仅限新版山海会战常规房间');
           if (MAPS[msg.mapId].combinedArms && !supportsCombinedMap) throw new Error('山海会战需要刷新网页或更新客户端');
           if(msg.nuclearEnabled===true&&(maxPlayers!==2||!supportsNuclearMap(msg.mapId)))throw new Error('核威慑仅限常规双人战区');
           let code; do { code=String(randomInt(100000,1000000)); } while (rooms.has(code));
           r={ code, host:0, config:{ mapId:msg.mapId, victoryMode:msg.victoryMode, battlefieldScale:maxPlayers===6||MAPS[msg.mapId].fixedScale?1:1.5,...(maxPlayers===6?{playerCount:6}: {}) }, members:Array.from({length:maxPlayers},(_,seat)=>seat===0?{user,faction:msg.faction,ready:false,seat,controlType:'human'}:null), expires:now+600000, memory:Array.from({length:maxPlayers},()=>new Map()),spectators:new Map(),allowSpectators:maxPlayers===6&&msg.allowSpectators===true,disconnects:0,deadlines:new Map() };
           r.config.nuclearEnabled=msg.nuclearEnabled===true;
+          if(msg.coop===true)r.config.coop=true;
           rooms.set(code,r); roomNotice(r);
         } else if (msg.type === 'join') {
           if (r) throw new Error('请先退出当前房间'); r=rooms.get(String(msg.code));
           if (!r || r.game || r.members.every(Boolean)) throw new Error('房间不存在、已满或已开战');
+          if (r.config.coop&&!supportsCoop) throw Error('双人战役需要刷新网页或更新客户端');
           if (MAPS[r.config.mapId].combinedArms && !supportsCombinedMap) throw new Error('山海会战需要刷新网页或更新客户端');
           if (!Object.hasOwn(FACTIONS,msg.faction)) throw new Error('阵营无效');
           side=r.members.findIndex(m=>!m); r.members[side]={ user,faction:msg.faction,ready:false,seat:side,controlType:'human' }; r.expires=now+600000; roomNotice(r);
@@ -248,11 +255,15 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
           if (r.game || side!==r.host || !r.members.every(m=>m?.ready&&(m.controlType==='ai'||peers.has(m.user.id)))) throw new Error(maxPlayers===6?'六个席位准备完成后，由房主开战':'双方准备完成后，由房主开战');
           if(r.config.nuclearEnabled&&!r.members.every(m=>m.nuclearConsent===true))throw new Error('双方均须确认核威慑规则');
           if ([...rooms.values()].filter(v=>v.game?.running).length >= (maxPlayers===6?1:4)) throw new Error('战区繁忙，请稍后开战');
-          r.game=new Game(r.members[0].faction,r.members[1].faction,{}, { ...r.config, multiplayer:true,...(maxPlayers===6?{players:r.members.map(m=>({faction:m.faction,controlType:m.controlType}))}:{}) });
+          if(r.config.coop){
+            const faction=r.members[r.host].faction,enemy=faction==='asia'?'russia':'asia';
+            r.game=new Game(faction,enemy,{}, {...r.config,multiplayer:true,players:[{faction,controlType:'human'},{faction:enemy,controlType:'ai'}]});
+            initCooperation(r.game);
+          }else r.game=new Game(r.members[0].faction,r.members[1].faction,{}, { ...r.config, multiplayer:true,...(maxPlayers===6?{players:r.members.map(m=>({faction:m.faction,controlType:m.controlType}))}:{}) });
           r.members.forEach((m,s)=>m.controlType!=='ai'&&snapshot(r,peers.get(m.user.id),s,true)); roomNotice(r);
         } else if (msg.type === 'command') {
           if (!Number.isSafeInteger(msg.seq) || msg.seq<=seq) return; seq=msg.seq;
-          const ok = !!r.game && executeCommand(r.game,side,msg);
+          const ok = !!r.game && (msg.action==='coop-mark'?coopMark(r.game,side,msg.id):executeCommand(r.game,r.config.coop?0:side,msg));
           send(ws,{ type:'ack',seq,ok,action:msg.action });
         } else throw new Error('未知请求');
       } catch (error) { send(ws,{ type:'error',message:error instanceof SyntaxError ? '指令格式无效' : error.message }); }
@@ -276,7 +287,7 @@ export function createBattleServer({ directory = process.env.DATA_DIRECTORY || r
       if (disconnected.some(Boolean)) {
         r.game.paused=true;
         if (!r.deadline) { r.disconnects++; r.deadline=now+(r.disconnects<=3?60000:10000); roomNotice(r); }
-        if(now>=r.deadline) { end(r,disconnected.every(Boolean)?'draw':disconnected[0]?1:0,'掉线宽限结束'); continue; }
+        if(now>=r.deadline) { end(r,r.config.coop||disconnected.every(Boolean)?'draw':disconnected[0]?1:0,'掉线宽限结束'); continue; }
       } else { r.game.paused=false; if(r.deadline) { r.deadline=null; roomNotice(r); } r.game.update(.05); }
       for (const e of r.game.effects) e.networkId ??= effectId++;
       if(!r.game.running) { end(r,r.game.winner,'战场目标已达成'); continue; }

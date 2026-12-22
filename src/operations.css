@@ -47,6 +47,12 @@
 #operations .ops-card:before{content:'';position:absolute;z-index:-1;inset:0;background-image:linear-gradient(7deg,#05131efc 0%,#061922ba 39%,#0517230d),var(--image);background-size:cover;background-position:center;transition:transform .24s ease}
 #operations .ops-card:hover:before{transform:scale(1.05)}
 #operations .ops-card.is-sea{--image:url('../assets/official/frontline/river.webp')}
+#operations .ops-card.is-coop{--image:url('../assets/official/frontline/command.webp')}
+#operations .ops-card.is-code{--image:url('../assets/official/frontline/plan.webp')}
+.ops-report{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:14px}
+.ops-report output{color:#96e8d9}
+#online-setup [data-online=cooperate]{border-color:#87d3d2;color:#aafff5}
+#online-setup [data-online=cooperate][hidden]{display:none!important}
 #operations .ops-card.is-week{--image:url('../assets/official/frontline/cover.webp')}
 #operations .ops-reg{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 #operations #reg-number{width:73px;accent-color:var(--ops-aqua)}

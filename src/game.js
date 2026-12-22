@@ -1,3 +1,4 @@
+import { updateCooperation } from './cooperative.js';
 import { earnMerit, veteranFactor } from './regiment.js';
 import { beginWeek, checkWeek } from './weekly.js';
 import { initConvoyRun, overrideEscort, tickEscort, checkConvoyRun, noteConvoyLaunch, noteConvoyDelivery } from './convoy-command.js';
@@ -1937,6 +1938,7 @@ export class Game {
   }
 
   checkVictory(dt=0) {
+    if (this.coop) return updateCooperation(this,dt);
     if (this.weekly) return checkWeek(this,dt);
     if (this.convoy?.run) return checkConvoyRun(this);
     if (this.campaign) { this.updateSnowCampaign(dt); return; }

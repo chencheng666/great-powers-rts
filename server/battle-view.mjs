@@ -57,6 +57,7 @@ export function battleView(game, side, memory = new Map(), {spectator=false}={})
   }
   const players=order.map((s,index)=>index===0&&!spectator?{...copy(game.players[s]),side:0,actualSide:s,controlLocked:game.isControlLocked(s)}:{side:index,actualSide:s,faction:game.players[s].faction,eliminated:!!game.players[s].eliminated,controlType:game.players[s].controlType,credits:0,powerIn:0,powerOut:0,controlScore:game.players[s].controlScore,buildQueue:null,readyBuilding:null,abilityCharge:0,abilityCooldown:0,cyberPending:game.players[s].cyberPending?{executeAt:game.players[s].cyberPending.executeAt}:null});
   return {
+    ...(game.coop?{coop:copy(game.coop)}:{}),
     battleReport: game.running ? null : (() => { const report = battleReport(game); return report ? { ...report, sides: order.map(s=>report.sides[s]),unitLosses:copyLossBreakdown(report.unitLosses,order), events: report.events.map(e => ({ ...e, owner: owner(e.owner) })) } : null; })(),
     spectator,seatOrder:order,time: game.time, running: game.running, paused: game.paused,
     nuclearWarnings:game.nuclearWarnings().map(w=>({...w,owner:owner(w.owner)})),

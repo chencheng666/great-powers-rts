@@ -8,7 +8,8 @@ export class OnlineGame extends Game {
   constructor(payload, events, client) {
     // 客户端只持有视图，不生成基地、不运行本地战斗模拟。
     super(payload.view.players[0].faction, payload.view.players[1].faction, {}, { ...payload.config, multiplayer:true });
-    this.online=true; this.client=client; this.events=events; this.seat=payload.seat;
+    this.online=true; this.client=client; this.events=events;
+    this.coopSeat=payload.coopSeat; this.seat=payload.config.coop?0:payload.seat;
     this.mapId=payload.config.mapId; this.map=battlefieldMap(this.mapId,payload.config.battlefieldScale||1.5); this.world=this.map.world||WORLD;
     this.homeY=this.map.spawns?.[this.seat]?.y??this.world.height/2; this.homeX=this.map.spawns?.[this.seat]?.x??(this.seat?this.world.width-470:470);
     this.battleId=payload.config.battleId; this.victoryMode=payload.config.victoryMode;
@@ -69,6 +70,12 @@ export class OnlineGame extends Game {
     for(const e of before.values())if(e.owner===0&&e.kind==='unit'&&!this.units.some(u=>u.id===e.id)&&e.lastDamageAt>v.time-1)this.attackAlerts.push({id:e.id,type:e.type,building:false,x:e.x,y:e.y,at:v.time});
     const selected=this.selected.join(',');this.selected=this.selected.filter(id=>this.getEntity(id)?.owner===0&&!this.getEntity(id).embarkedIn);
     if(selected!==this.selected.join(','))this.events.selection?.();
+    const c=v.coop,other=1-this.coopSeat;
+    if(c&&this.coop){
+      if(c.chapter!==this.coop.chapter)this.events.notice?.('合作战役进入第 '+(c.chapter+1)+' 章，按 J 查看目标');
+      if(c.markers[other]&&c.markers[other].until!==this.coop.markers[other]?.until)this.events.notice?.('队友发来位置标记，按 J 查看');
+    }
+    this.coop=c;
     const ended=this.winner!==null;this.running=v.running;this.winner=v.winner;
     if(!v.running&&!ended&&!initial)this.events.end?.(v.winner);
   }
