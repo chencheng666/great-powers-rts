@@ -170,6 +170,7 @@ export function digPlan(g, vertices, side=0) {
 }
 
 function resetOrder(g,u,order) {
+  if(u.reaction){delete u.reaction;u.directUntil=g.time+1.2;}
   g.overrideEscort(u);
   delete u.escort;delete u.jointMission;delete u.coverStopped;
   u.order=order;u.path=[];u.pathTimer=0;u.pathGoal='';u.orderQueue=[];u.resumeOrder=null;

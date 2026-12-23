@@ -167,6 +167,7 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
     }
     for(const u of selected){
       const o=u.order;
+      if(u.reaction?.goal){line([u,u.reaction.goal],'#fbd48e',true,2);continue;}
       if(o?.type==='repairTrench')line([u,...o.points.slice(o.index)],'#ffbf72',true,2);
       if(o?.type==='dig')line(o.points.slice(o.index),'#ffce79',true);
       if(o?.type==='crater')line([u,o],'#9ce6ff',true,2);

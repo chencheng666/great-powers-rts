@@ -1,8 +1,15 @@
 {
-  "version": "6.4.0",
-  "releaseTag": "v6.4.0",
-  "createdAt": "2026-12-23T08:34:09+00:00",
+  "version": "6.5.0",
+  "releaseTag": "v6.5.0",
+  "createdAt": "2026-12-23T09:26:29+00:00",
   "files": [
+    {
+      "name": "packages/Great-Powers-RTS-v6.5.0.zip",
+      "label": "6.5.0 · 火力压制 · 免安装离线单机 ZIP",
+      "size": 71343120,
+      "sha256": "2ffd4f5c93780c0e37f50cf4f8925fadfad2968600d48455f8bf8b43874dd16d",
+      "status": "完整解压后打开 PLAY.html。步兵遭遇炮击或扫射时自动卧倒，匍匐靠近掩体并还击。"
+    },
     {
       "name": "packages/Great-Powers-RTS-v6.4.0.zip",
       "label": "6.4.0 · 弹坑攻防 · 免安装离线单机 ZIP",
@@ -1292,9 +1299,10 @@
       "status": "CI构建通过，大小与SHA256来自GitHub发行API；未在全部对应硬件实测，Mac未公证、Windows未签名。"
     }
   ],
-  "webReleaseTag": "v6.4.0",
+  "webReleaseTag": "v6.5.0",
   "updatedAt": "2026-12-23",
   "archiveTags": [
+    "v6.4.0",
     "v6.3.0",
     "v6.2.1",
     "v6.2.0",
@@ -1321,8 +1329,8 @@
     "v1.3.1",
     "v2.0.0"
   ],
-  "offlineFile": "packages/Great-Powers-RTS-v6.4.0.zip",
-  "webBuild": "20261223-crater-r1",
+  "offlineFile": "packages/Great-Powers-RTS-v6.5.0.zip",
+  "webBuild": "20261223-prone-r1",
   "utoolsFile": "packages/Great-Powers-RTS-v2.0.2-utools-market.upxs",
   "starportFile": "packages/Great-Powers-Starport-v3.0.1-TapTap-r4.zip",
   "starportBuild": "20261109-scifi-mobile-r4"

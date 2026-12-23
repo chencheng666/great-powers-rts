@@ -6,6 +6,25 @@ import { PERSONNEL_STYLES } from './personnel-identity.js';
 
 const compact = mergeParts;
 
+// 同一关节上的配件用顶点色保留原色，给独立抬头的颈关节留出绘制预算。
+function tintedBatch(parent,base,exclude=[]){
+  const meshes=parent.children.filter(m=>m.isMesh&&!exclude.includes(m.material.name));
+  if(meshes.length<2)return;
+  const material=meshes.find(m=>m.material.name===base)?.material.clone();
+  if(!material)return;
+  material.vertexColors=true;material.color.set(0xffffff);
+  const pieces=meshes.map(m=>{
+    const g=m.geometry;
+    const colors=new Float32Array(g.attributes.position.count*3);
+    for(let i=0;i<colors.length;i+=3)m.material.color.toArray(colors,i);
+    g.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    m.removeFromParent();return g;
+  });
+  const batch=new THREE.Mesh(mergeGeometries(pieces),material);
+  batch.castShadow=batch.receiveShadow=true;parent.add(batch);
+  for(const g of pieces)g.dispose();
+}
+
 // 镜片沿脸颊向两侧弯折，鼻梁处向上收口。镜框比镜片略宽并退后一层。
 function goggleSurface(segments, frame) {
   const positions = [], uv = [], indices = [];
@@ -281,12 +300,17 @@ export function createPersonnel(type, { distant = false } = {}) {
       }
     }
   }
-  // 烘焙到上身的已有材质批次，头部与衣领无需新增关节绘制。
-  for (const part of [...head.children]) {
-    part.position.add(head.position);
-    group.add(part);
+  // 近景绕衣领转动头盔，远景仍与躯干合批。
+  if(distant){
+    for (const part of [...head.children]) {
+      part.position.add(head.position);
+      group.add(part);
+    }
+    head.removeFromParent();
+  }else{
+    head.name='neck';head.position.y+=1.56;
+    for(const part of head.children)part.position.y-=1.56;
   }
-  head.removeFromParent();
   root.userData.detailVersion = 5;
   root.userData.personnelRole = type;
   if(distant){
@@ -295,6 +319,10 @@ export function createPersonnel(type, { distant = false } = {}) {
     for(const m of removed){m.removeFromParent();m.geometry.dispose();}
   }
   compact(root);
+  if(!distant){
+    tintedBatch(head,type==='rifle'?'深灰布面罩':'皮肤',['烟黑护目镜','阵营标识']);
+    if(type==='rifle')tintedBatch(weaponPose,'皮革与橡胶',[fabric.name]);
+  }
   if (type === 'rifle') {
     // 围绕肩关节转动，枪口作为渲染锚点，近远景共用实际姿态。
     weaponPose.position.y = 1.425;

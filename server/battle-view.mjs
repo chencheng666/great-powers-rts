@@ -35,6 +35,8 @@ export function battleView(game, side, memory = new Map(), {spectator=false}={})
       delete e.autoDrone; delete e.droneRole;
       delete e.swarmParentId;
       delete e.nuclearEvadeUntil;
+      delete e.directUntil; delete e.motionGoal;
+      if(e.reaction)e.reaction={low:e.reaction.low,until:e.reaction.until};
       delete e.counterIntelEnabled; delete e.counterIntelState;
       delete e.combatStance; delete e.airfieldOps; delete e.deckTaxi;
       delete e.carrierSlot;delete e.airGroupHold;delete e.landingId;

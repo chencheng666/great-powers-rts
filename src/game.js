@@ -1,3 +1,4 @@
+import { directControl, reactToFire, suppress, suppressLine } from './infantry-reaction.js';
 import { shellImpact } from './shell-craters.js';
 import { rubbleAt } from './trench-damage.js';
 import { RAISE_TIME, prepareTrenchShot, takeShelter, underFire } from './trench-combat.js';
@@ -630,6 +631,7 @@ export class Game {
     const slots = moveSlots(this, selectedUnits, x, y, patrol);
     selectedUnits.forEach(u => {
       if (entering && canEnter(u)) return;
+      directControl(u,this.time);
       this.overrideEscort(u);
       delete u.jointMission; delete u.escort; delete u.coverStopped; u.orderQueue = [];
       const goal = slotGoal(slots.get(u.id));
@@ -664,6 +666,7 @@ export class Game {
     this.selected.map(id => this.getEntity(id)).filter(e => e?.kind === 'unit' && e.owner === side && !FREIGHT_TYPES.includes(e.type)).forEach(u => {
       this.overrideEscort(u);
       delete u.jointMission; delete u.escort;
+      directControl(u,this.time);
       if (!this.multiplayer && u.type === 'rifle') u.coverStopped = true;
       if (this.commandVersion === 1 && side === 0 && u.fuel > 0) {
         u.fuelOverrideUntil = this.time + 12; delete u.fuelReturn; delete u.fuelServiceId;
@@ -954,6 +957,8 @@ export class Game {
         return;
       }
       delete u.trenchDuckUntil;
+      // 原壕段已塌，避炮结束后从废土转移到仍能提供掩护的位置。
+      if(!sheltered(this,u)&&rubbleAt(this,u.x,u.y,9)&&u.order?.type!=='repairTrench')suppress(this,u);
     }
     if(frontlineEnabled(this)&&this.updateReinforcementFlight(u,dt))return;
     if(u.deliveryUntil>this.time)return;
@@ -994,6 +999,7 @@ export class Game {
     if (FREIGHT_TYPES.includes(u.type)) { this.updateFreight(u, dt); return; }
     if(this.updateFuelRecipient(u,dt))return;
     if(this.updateFuelSupport(u,dt))return;
+    if(u.reaction&&reactToFire(this,u,dt,aimStarted,prepareTrenchShot))return;
     if (u.escort && this.time >= u.stunUntil) updateEscort(this, u);
     this.advanceQueuedOrder(u);
     if(this.time>=u.stunUntil&&this.updateSpecialOrder(u,dt))return;
@@ -1327,6 +1333,8 @@ export class Game {
       source.battery = Math.max(0, source.battery - cost);
       style = 'robotPulse';
     }
+    // 机枪和持续短点射压制沿线步兵，单次步枪射击仍按原有规则结算。
+    const sweep=!this.map.future&&(style==='machinegun'||style==='drone'||style==='rifle'&&Number.isFinite(source.lastFireAt)&&this.time-source.lastFireAt<=1.05);
     source.lastFireAt = this.time;
     if (UNITS[source.type]?.tags.includes('anti-sub') && UNITS[target.type]?.tags.includes('submerged')) {
       this.launchProjectile(source, target, amount, 'antiSub'); return;
@@ -1345,13 +1353,14 @@ export class Game {
       return;
     }
     if (['loiterer', 'rocket', 'ballistic', 'helicopter', 'destroyer', 'carrier', 'submarine', 'bomber', 'fighter', 'strike', 'aegis', 'navalFighter', 'navalStrike'].includes(style)) { this.launchProjectile(source, target, amount, style); return; }
-    this.effects.push({ type: 'shot', sourceId: source.id, x: source.x, y: source.y, toX: target.x, toY: target.y, sourceType: source.type, targetType: target.type, age: 0, duration: style === 'railgun' ? .32 : .18, owner: source.owner, style });
+    this.effects.push({ type: 'shot', sourceId: source.id, x: source.x, y: source.y, toX: target.x, toY: target.y, sourceType: source.type, targetType: target.type, age: 0, duration: style === 'railgun' ? .32 : sweep ? .29 : .18, owner: source.owner, style,...(sweep?{sweep:true}:{}) });
     this.effects.push({ type: 'hit', x: target.x, y: target.y, targetType: target.type, age: 0, duration: 0.42, owner: source.owner, style });
     const tags = target.kind === 'unit' ? UNITS[target.type].tags : [];
     const stun = source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'middleeast' && (tags.includes('drone') || tags.includes('vehicle')) ? 1.5 : 0;
     const hit = { target, amount, side: source.owner, sourceId: source.id, stun };
     // 直射炮按命中位置触发，和本帧的伤害一起结算，避免单位更新顺序影响回击。
     if(['tank','turret','railgun'].includes(style))hit.shell={x:target.x,y:target.y,radius:style==='railgun'?55:38};
+    if(sweep&&!tags.includes('air'))hit.sweep={x:source.x,y:source.y,toX:target.x,toY:target.y};
     if (this.collectingHits) this.pendingHits.push(hit);
     else this.applyHit(hit);
     if (source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'nato' && tags.includes('drone')) {
@@ -1363,11 +1372,12 @@ export class Game {
         this.effects.push({ type: 'hit', x: nearby.x, y: nearby.y, targetType: nearby.type, age: 0, duration: .3, owner: source.owner, style: 'aa' });
       }
     }
-    emitBattleSound(this, weaponSound(style, target), source, 'launch', { sourceId: source.id });
+    emitBattleSound(this, sweep?'rifle':weaponSound(style, target), source, 'launch', { sourceId: source.id });
     emitBattleSound(this, impactSound(target), { x: target.x, y: target.y, owner: source.owner }, 'impact');
   }
 
   applyHit(hit) {
+    if(hit.sweep)suppressLine(this,hit.side,hit.sweep);
     if(hit.shell){
       const {x,y,radius}=hit.shell;
       takeShelter(this,hit.side,x,y,radius);

@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="大国崛起 6.4 弹坑攻防。原创开源即时战略游戏，指挥海陆空部队，经营雪岭五区，与好友合作或设计自己的战役。在浏览器直接开局，或下载离线单机版。">
-  <title>大国崛起 6.4.0｜弹坑攻防</title>
+  <meta name="description" content="大国崛起 6.5 火力压制。原创开源即时战略游戏，指挥海陆空部队，经营雪岭五区，与好友合作或设计自己的战役。在浏览器直接开局，或下载离线单机版。">
+  <title>大国崛起 6.5.0｜火力压制</title>
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png">
   <link rel="apple-touch-icon" href="/assets/official/official-emblem-180.png">
   <script type="module" src="/src/official-cinematic.js"></script>
-  <script src="/official/site.js?v=20261223-crater-r1" defer></script>
+  <script src="/official/site.js?v=20261223-prone-r1" defer></script>
 </head>
 <body id="top">
 <div id="cinematic-layer" aria-hidden="true"><canvas id="cinematic-canvas"></canvas><div class="impact-bloom"></div><div class="impact-ring"></div><div class="screen-fracture"></div><div class="blast-dust"></div></div>
@@ -23,13 +23,13 @@
 <main>
   <section class="landing" aria-labelledby="game-title">
     <div class="wrap lead">
-      <div class="edition"><span>6.4</span><a href="/play/?operation=studio" aria-label="玩家共创，打开地图与任务编辑器">玩家共创 ↗</a></div>
+      <div class="edition"><span>6.5</span><a href="/play/?operation=studio" aria-label="玩家共创，打开地图与任务编辑器">玩家共创 ↗</a></div>
       <h1 id="game-title">大国崛起</h1>
       <p class="roman" lang="en">GREAT POWERS</p>
       <p class="pitch">指挥海陆空，守住从雪岭到海湾的补给线。</p>
       <div class="actions">
         <a class="start" href="/play/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v18l16-9z" fill="currentColor"/></svg>开始游戏</a>
-        <a class="offline" id="download" data-latest-offline href="/downloads/packages/Great-Powers-RTS-v6.4.0.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 15v5h18v-5" stroke="currentColor" stroke-width="2" fill="none"/></svg>下载离线版</a>
+        <a class="offline" id="download" data-latest-offline href="/downloads/packages/Great-Powers-RTS-v6.5.0.zip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 15v5h18v-5" stroke="currentColor" stroke-width="2" fill="none"/></svg>下载离线版</a>
       </div>
       <p class="format">免费开源 <i></i> 浏览器即玩 <i></i> 支持单机与联机</p>
     </div>
@@ -41,23 +41,23 @@
   </section>
   <section class="wrap report" id="latest" aria-labelledby="news">
     <div class="meta">
-      <p class="eyeline">6.4.0　/　实机画面</p>
-      <h2 id="news">弹坑攻防</h2>
+      <p class="eyeline">6.5.0　/　实机画面</p>
+      <h2 id="news">火力压制</h2>
       <div class="briefs" aria-label="切换实机画面">
-        <button type="button" data-shot="studio" aria-pressed="true"><span>01</span>抢占弹坑</button>
-        <p>炮弹炸开地面，泥土向四周飞溅。选中步兵右键点弹坑，或点「入坑」再选蓝圈。突击兵会压低身体，探身还击。<a href="/play/?operation=studio">打开编辑器 ↗</a></p>
+        <button type="button" data-shot="studio" aria-pressed="true"><span>01</span>卧倒还击</button>
+        <p>遭到炮击或扫射时，步兵会卧倒，爬向附近的弹坑或战壕。突击兵从掩体内探身还击，找不到掩体时就地卧射。<a href="/play/?operation=studio">打开编辑器 ↗</a></p>
         <button type="button" data-shot="empire" aria-pressed="false"><span>02</span>经营雪岭五区</button>
         <p>开商港、建学府、守山口。带着原班部队打完三章，靠商贸、控区或突破对手总部获胜。<a href="/play/?operation=empire">进入大国时代 ↗</a></p>
         <button type="button" data-shot="river" aria-pressed="false"><span>03</span>护送补给船进港</button>
         <p>从「战区行动」进雪松桥护航。三分钟内让两艘货船卸货，按 J 调度护航和回看最近 30 秒。<a href="/play/?operation=hub">选择行动 ↗</a></p>
       </div>
-      <a class="release" href="https://github.com/chencheng666/great-powers-rts/releases/tag/v6.4.0" data-latest-release>完整更新记录 ↗</a>
+      <a class="release" href="https://github.com/chencheng666/great-powers-rts/releases/tag/v6.5.0" data-latest-release>完整更新记录 ↗</a>
     </div>
     <figure id="frames" aria-live="polite">
-      <div class="shot" role="img" aria-label="雪原炮击 · 炮弹炸开积雪和泥土，步兵可以进入弹坑隐蔽" data-picture="studio"></div>
+      <div class="shot" role="img" aria-label="雪原实机 · 突击兵卧倒，向新炸出的弹坑匍匐前进" data-picture="studio"></div>
       <div class="shot" role="img" aria-label="大国时代 · 连通河谷，选择雪岭山口的产业" data-picture="empire" hidden></div>
       <div class="shot" role="img" aria-label="雪岭入海，巡逻艇从桥边启航" data-picture="river" hidden></div>
-      <figcaption>雪原炮击 · 炮弹炸开积雪和泥土，步兵可以进入弹坑隐蔽</figcaption>
+      <figcaption>雪原实机 · 突击兵卧倒，向新炸出的弹坑匍匐前进</figcaption>
     </figure>
   </section>
   <section class="wrap resources" id="community" aria-label="玩家社区与其他入口">

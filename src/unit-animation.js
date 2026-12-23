@@ -1,3 +1,4 @@
+import { prone } from './infantry-reaction.js';
 import { peeking, underFire } from './trench-combat.js';
 import { inCrater, sheltered } from './trenches.js';
 import { inCover } from './tactical-rules.js';
@@ -15,11 +16,11 @@ export function unitAnimation(entry, unit, dt, time, trench=false) {
   const turn = Math.atan2(Math.sin(unit.angle - a.heading), Math.cos(unit.angle - a.heading));
   if (distance < 150 && Math.abs(turn) < 1) a.turnTravel += turn * 1.48;
   a.heading = unit.angle;
-  a.phase += moving ? distance / (trench ? 3.55 : 4.8) : 0;
+  a.phase += moving ? distance / (prone(unit,time)?1.8:trench ? 3.55 : 4.8) : 0;
   a.speed += ((moving ? Math.min(1, distance / Math.max(dt * 65, .001)) : 0) - a.speed) * (1 - Math.exp(-dt * 14));
   // 低姿行军时沿壕看路，举枪时快速转向真实目标，开火帧与弹道一致。
   const raised=trench && peeking(unit,time);
-  const facing=trench && !raised && moving ? unit.angle : unit.turretAngle;
+  const facing=(trench||prone(unit,time)) && !raised && moving ? unit.angle : unit.turretAngle;
   a.turret = raised && time-unit.lastFireAt<.12 ? facing :
     turnToward(a.turret, facing, dt * (raised ? 21 : trench ? 10 : 5));
   a.recoilAge += dt;
@@ -44,7 +45,9 @@ export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming, tr
   const guard = unit.combatStance === 'guard', held = unit.combatStance === 'ceasefire';
   const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && inCover(game.map, unit);
   const speed = Math.max(0, Math.min(1, motion.speed));
-  const working = ['dig','repairTrench'].includes(unit.order?.type) && unit.order.progress>0;
+  const working = !unit.reaction && ['dig','repairTrench'].includes(unit.order?.type) && unit.order.progress>0;
+  const down=prone(unit,game.time);
+  motion.prone=easePose(motion.prone,down?1:0,dt,down?14:10);
   const duck = underFire(unit,game.time);
   const pit=trench && inCrater(game,unit);
   const raised = trench && peeking(unit,game.time);
@@ -72,6 +75,7 @@ export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming, tr
   if (fired && !held && !duck && !working && dt > 0) motion.carry = 0;
   const sway = Math.sin(motion.phase * 2) * speed * .04;
   const breath = Math.sin(game.time * 2.2 + unit.id) * .008 * (1 - speed);
+  entry.weaponPose.position.y=.425;
   entry.weaponPose.position.x = -.028 * (motion.recoil || 0);
   entry.weaponPose.rotation.z = motion.carry + (motion.fold||0) +
     (1-motion.trench)*(.48*motion.crouch+.085*speed) + (raised?0:sway) + breath;
@@ -117,6 +121,16 @@ export function animateStride(entry, motion, id, time) {
   upperBody.rotation.z = motion.aimPitch*(1-brace) - .018*(motion.recoil||0) - bend - (motion.lean||0) + .009*breath;
   // 髋部稍向后坐，收紧躯干，避免前倾时重心越过前脚。
   upperBody.position.x=-.18*(motion.fold||0);
+  if(motion.prone||entry.wasProne){
+    entry.neck??=upperBody.getObjectByName('neck')||null;
+    if(entry.neck)entry.neck.rotation.z=(motion.prone||0)*1.13;
+    entry.wasProne=!!motion.prone;
+    entry.strideResting=false;
+    for(const {leg,knee} of entry.strideJoints){
+      leg.rotation.y=0;leg.position.x=-.01;
+      if(knee)knee.rotation.y=0;
+    }
+  }
   if (speed === 0 && entry.strideResting && entry.lastCrouch === crouch && entry.lastGrade === grade && entry.lastSide === sideGrade) {
     // 只有坡度与姿态都未变时，才沿用原先的腿部解。
     upperBody.position.y = .971 - crouch - drop + .004 * breath;
@@ -160,6 +174,37 @@ export function animateStride(entry, motion, id, time) {
   upperBody.position.y = 1 + hip - .91 + .004 * breath;
   upperBody.position.z = .023 * Math.cos(beat) * speed;
   upperBody.rotation.x = -.035 * Math.cos(beat) * speed;
+  if(motion.prone)bellyCrawl(entry,motion,beat,grade,breath);
+}
+
+// 匍匐沿前进方向伸肘，屈膝向外侧收腿，另一条腿蹬地。起卧之间在同一套骨架上过渡。
+function bellyCrawl(entry,motion,beat,grade,breath){
+  const {upperBody,weaponPose,strideJoints}=entry;
+  const t=motion.prone,slope=Math.atan(grade),pace=Math.min(1,motion.speed*2.7);
+  const mix=(a,b)=>a+(b-a)*t;
+  const swing=Math.sin(beat)*pace;
+  const tilt=-1.39+slope+.028*Math.cos(beat*2)*pace;
+  upperBody.rotation.z=mix(upperBody.rotation.z,tilt);
+  upperBody.rotation.x=mix(upperBody.rotation.x,.105*swing);
+  upperBody.rotation.y*=1-t;
+  upperBody.position.set(mix(upperBody.position.x,-.096+.037*swing),
+    mix(upperBody.position.y,.243+.007*breath+.022*pace),mix(upperBody.position.z,.045*swing));
+  if(weaponPose&&entry.model?.name==='rifle'){
+    weaponPose.rotation.z=mix(weaponPose.rotation.z,-tilt+motion.aimPitch+.025*pace);
+    weaponPose.position.x=mix(weaponPose.position.x,-.052-.018*(motion.recoil||0));
+    weaponPose.position.y=mix(.425,.425+.067*swing);
+  }
+  for(const [i,{leg,knee,ankle}] of strideJoints.entries()){
+    if(!knee)continue;
+    const side=i?1:-1,pull=(.5+side*.5*Math.sin(beat))*pace;
+    leg.position.x=mix(-.01,-.17);
+    leg.position.y=mix(leg.position.y,.213-.16*grade+.035*pull);
+    leg.rotation.y=side*(.15+.86*pull)*t;
+    leg.rotation.z=mix(leg.rotation.z,-1.455+slope+.085*pull);
+    knee.rotation.y=-side*1.42*pull*t;
+    knee.rotation.z=mix(knee.rotation.z,-.19-.25*pull);
+    if(ankle)ankle.rotation.z=mix(ankle.rotation.z,.39-.32*pull);
+  }
 }
 
 // 仅改变画面的俯仰角，不参与战斗结算。

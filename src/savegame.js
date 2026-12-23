@@ -1,3 +1,4 @@
+import { validReaction } from './infantry-reaction.js';
 import { validCraters } from './shell-craters.js';
 import { collapseIds } from './trench-damage.js';
 import { SHELTER_TIME } from './trench-combat.js';
@@ -161,6 +162,7 @@ export function validateSave(save) {
         }
         const cargo=entity.reinforcement?.cargo;
         if(cargo!==undefined&&(!object(cargo)||entity.type!=='freightPlane'||!runwayCargo(entity.reinforcement.type)||!Number.isSafeInteger(cargo.airfieldId)||cargo.airfieldId<1||!CARGO_STAGES.includes(cargo.stage)||!finite(cargo.fraction)||cargo.fraction<0||cargo.fraction>1||!finite(cargo.readyAt)||cargo.readyAt<0||cargo.readyAt>s.time+1.11))invalid();
+        if(!validReaction(entity,s.time,world))invalid();
         if(entity.trenchDuckUntil!==undefined && (!finite(entity.trenchDuckUntil)||entity.trenchDuckUntil<0||entity.trenchDuckUntil>s.time+SHELTER_TIME+.001))invalid();
         if(entity.trenchAimAt!==undefined && (entity.type!=='rifle'||!finite(entity.trenchAimAt)||entity.trenchAimAt<0||entity.trenchAimAt>s.time))invalid();
         if(entity.deliveryUntil!==undefined&&(!finite(entity.deliveryUntil)||entity.deliveryUntil<0||entity.deliveryUntil>s.time+3.01||!['parachute','landed'].includes(entity.deliveryKind)))invalid();

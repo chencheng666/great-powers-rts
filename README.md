@@ -1,6 +1,8 @@
 # 大国崛起 · 山海防线
 
-原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页与免安装版 **6.4.0「弹坑攻防」** 保留六张常规地图，单机支持战术暂停、预排航点、队形切换、护卫跟随和步兵掩体辅助。
+原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页与免安装版 **6.5.0「火力压制」** 保留六张常规地图，单机支持战术暂停、预排航点、队形切换、护卫跟随和步兵掩体辅助。
+
+遭到炮击或机枪扫射时，步兵会自动卧倒，匍匐到附近的弹坑或战壕。突击兵进入掩体后探身还击，找不到掩体时就地卧射。单机可在设置中关闭「步兵自动靠近掩体」。
 
 炮弹落地炸出弹坑，泥土向四周飞溅。选中步兵，右键点坑底，或点「入坑」再点蓝圈。突击兵会在坑内压低身体，探身射击，遭到炮击时蹲下。向坑外下移动令即可离开。
 
@@ -14,7 +16,7 @@
 
 「潮汐接力」在雪岭入海加入 3 对 3 单机运输赛。与两名电脑队友共享比分，交替调度海运与空运。随队镜头可以追随转向，按 F8 保存无界面实机画面。三段雪岭战役、旧存档与独立六方实验入口继续保留。
 
-**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [6.4.0 更新说明](docs/releases/v6.4.0.md) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
+**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [6.5.0 更新说明](docs/releases/v6.5.0.md) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
 
 ![深蓝生命线舰队与岛礁实机](docs/releases/v2.0.0-images/deepblue-command.png)
 

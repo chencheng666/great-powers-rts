@@ -1,3 +1,4 @@
+import { suppress } from './infantry-reaction.js';
 import { sheltered } from './trenches.js';
 
 // 按对局时钟驱动。读档、暂停和联机重连后不重新计时。
@@ -6,13 +7,14 @@ export const SHOT_HOLD = .26;
 export const SHELTER_TIME = .85;
 export const underFire = (u,time) => u.trenchDuckUntil > time;
 export const peeking = (u,time) => u.type==='rifle' && !underFire(u,time) &&
-  u.combatStance!=='ceasefire' && !['repairTrench','dig'].includes(u.order?.type) &&
+  u.combatStance!=='ceasefire' && (u.reaction||!['repairTrench','dig'].includes(u.order?.type)) &&
   (time-u.trenchAimAt<=RAISE_TIME+.001 || time-u.lastFireAt<SHOT_HOLD);
 
 // 预警只保留短暂低姿。被拦截的弹药不会再触发落地后的压制。
 export function takeShelter(g,side,x,y,radius,duration=SHELTER_TIME) {
   for(const u of g.units) {
-    if((u.x-x)**2+(u.y-y)**2>radius*radius || g.isAlly(side,u.owner) || !sheltered(g,u))continue;
+    if((u.x-x)**2+(u.y-y)**2>radius*radius || g.isAlly(side,u.owner))continue;
+    if(!sheltered(g,u)){suppress(g,u,duration<SHELTER_TIME);continue;}
     u.trenchDuckUntil=Math.max(u.trenchDuckUntil||0,g.time+duration);
     delete u.trenchAimAt;
   }

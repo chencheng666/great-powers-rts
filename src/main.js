@@ -148,6 +148,12 @@ const backgroundPause = new BackgroundPause();
 const fmt = amount => Math.floor(amount).toLocaleString('zh-CN');
 const seconds = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 function trenchStatus(g,u) {
+  if(u.reaction?.low&&u.reaction.until>g.time){
+    if(g.time<u.reaction.drop)return ' · 卧倒避险';
+    if(u.reaction.goal)return ' · 匍匐前往'+(u.reaction.goal.kind==='crater'?'弹坑':'战壕');
+    if(g.time-u.lastMovedAt<.16)return ' · 匍匐前进';
+    return g.time-u.lastFireAt<.32?' · 卧姿还击':' · 卧倒隐蔽';
+  }
   if(underFire(u,g.time))return ' · 蹲下避炮';
   if(u.order?.type==='repairTrench')return ' · 修壕 '+(u.order.index+1)+'/'+u.order.points.length;
   if(u.order?.type==='dig')return ' · 挖掘中';

@@ -94,6 +94,12 @@ export const realisticEffects = {
   },
 
   animateWeaponEffect(effect, group) {
+    // 同一轮扫射共用弹道和伤害预算，曳光分三次掠过目标。
+    if(effect.sweep){
+      const cycle=effect.age/effect.duration*3,index=Math.min(2,Math.floor(cycle));
+      const angle=Math.atan2(effect.toY-effect.y,effect.toX-effect.x),spread=(index-1)*5;
+      effect={...effect,age:(cycle-index)*effect.duration,toX:effect.toX-Math.sin(angle)*spread,toY:effect.toY+Math.cos(angle)*spread};
+    }
     if (group.userData.weapon.origin) effect = { ...effect, ...group.userData.weapon.origin };
     const { from, to, color } = group.userData.weapon, { muzzle, beam, head, tail, flash } = tracerEndpoints(effect), t = effect.age / effect.duration;
     group.position.set(0, 0, 0);
