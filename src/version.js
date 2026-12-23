@@ -1,2 +1,2 @@
-export const GAME_VERSION = '6.1.0';
-export const BUILD_ID = '20261222-joint-r1';
+export const GAME_VERSION = '6.1.1';
+export const BUILD_ID = '20261223-fields-r1';

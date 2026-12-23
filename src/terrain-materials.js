@@ -220,7 +220,8 @@ float geoDistance=(geoField.r-.5)*1024.0;
 float geoStrandDistance=geoDistance+geoRelief*22.0+geoField.g*9.0;
 float geoSand=1.0-smoothstep(18.0,85.0,geoStrandDistance);
 ${game.map.snowToSea?'vec4 geoBiomeValue=texture2D(geoBiome,vGeoWorld.xz/geoSize);geoSand=max(geoSand,geoBiomeValue.g);':''}
-float geoKeep=texture2D(geoRoad,vec2(vGeoWorld.x/geoSize.x,1.0-vGeoWorld.z/geoSize.y)).r;
+vec3 geoRoute=texture2D(geoRoad,vec2(vGeoWorld.x/geoSize.x,1.0-vGeoWorld.z/geoSize.y)).rgb;
+float geoKeep=geoRoute.r;
 vec4 geoGrass=geoSample(geoAlbedo,vGeoWorld.xz/64.0,0.0),geoEarth=geoSample(geoAlbedo,vGeoWorld.xz/71.0,1.0);
 vec4 geoBeach=geoSample(geoAlbedo,vGeoWorld.xz/48.0,3.0);
 vec3 geoCliffPos=vGeoWorld/103.0+vec3(geoGrain.a,geoField.g,geoGrain.b)*.09;
@@ -249,7 +250,10 @@ float geoRipple=sin(geoRipplePhase)*(1.0-smoothstep(.8,3.14,fwidth(geoRipplePhas
 geoBeach.rgb=mix(geoBeach.rgb,geoBeach.rgb*vec3(.68,.77,.79),geoStrand*(.55+geoField.b*.4));
 geoBeach.rgb*=1.0+geoRipple*.11*geoStrand;
 vec3 geoColor=mix(mix(mix(geoGrass.rgb,geoEarth.rgb,geoDirt*.55),geoStone.rgb,geoRock),geoBeach.rgb,geoSand*(1.0-geoRock));
-${cold?'geoColor=mix(geoColor,vec3(.58,.63,.65),.55);geoColor=mix(geoColor,vec3(.81,.85,.86),smoothstep(135.0,230.0,geoHeight)*smoothstep(.5,.9,vGeoNormal.y)*.7);':''}
+${cold?`float geoFrost=smoothstep(.12,.68,geoGrain.a*.5+geoField.g*.32+geoGrain.b*.36);
+geoColor=mix(geoColor,mix(vec3(.37,.43,.49),vec3(.85,.89,.93),geoFrost),.86-.56*geoRock);
+geoColor*=.89+.21*geoGrain.b+.23*(geoField.b-.48);`:game.map.climate==='dry'?`
+geoColor=mix(geoColor*vec3(1.36,.92,.68),mix(vec3(.21,.123,.067),vec3(.58,.391,.184),geoGrain.a),.58*(1.-geoRock));`:''}
 ${game.map.snowToSea?`geoColor=mix(geoColor,geoColor*vec3(.72,.91,.72),geoBiomeValue.a*.65);
 geoColor=mix(geoColor,mix(vec3(.10,.18,.12),geoEarth.rgb, .45),geoBiomeValue.b*.65);
 float geoLeeward=dot(vGeoNormal.xz,vec2(-.85,.48));
@@ -259,6 +263,21 @@ float geoDrift=sin(geoDriftPhase)*(1.0-smoothstep(.8,3.14,fwidth(geoDriftPhase))
 vec3 geoSnow=mix(vec3(.43,.59,.72),vec3(.87,.91,.95),clamp(.52+.23*geoDrift+.24*geoLeeward+.37*geoRelief,0.0,1.0));
 geoColor*=mix(vec3(1.0),vec3(1.12,.96,.73)*(1.0+.12*geoDrift+.13*geoRelief),geoBiomeValue.g);
 geoColor=mix(geoColor,geoSnow,geoSnowCover);`:''}
+// 道路和田界共用一次采样，按坡度、海拔、距岸距离让田垄退到平地。
+vec2 geoPlot=max(geoRoute.gb-geoKeep,vec2(0.));
+float geoCrop=max(geoPlot.x,geoPlot.y);
+float geoFarm=smoothstep(.12,.39,geoCrop*(1.+1.21*geoRelief))*(1.-smoothstep(.013,.107,geoSlope))
+             *smoothstep(56.,152.,geoDistance)*(1.-smoothstep(58.,114.,geoHeight))*(1.-geoKeep);
+${game.map.snowToSea?'geoFarm*=1.-smoothstep(.12,.52,max(geoBiomeValue.g,geoBiomeValue.b));':''}
+vec2 geoPhase=vec2(dot(vGeoWorld.xz,vec2(.645,-.112)),dot(vGeoWorld.xz,vec2(.096,.58)))+geoRelief*1.65;
+vec2 geoRows=sin(geoPhase)*(1.-smoothstep(vec2(.64),vec2(3.13),fwidth(geoPhase)));
+float geoRow=geoPlot.x>geoPlot.y?geoRows.x:geoRows.y;
+float geoRidge=smoothstep(.33,.91,geoRow+geoRelief*.83);
+float geoWinter=${cold?'1.':game.map.snowToSea?'geoSnowCover':'0.'};
+vec3 geoStubble=mix(vec3(.112,.132,.054),vec3(.385,.253,.103),smoothstep(.35,.94,geoCrop));
+geoStubble*=.65+.61*geoGrain.a+.42*geoRelief;
+geoColor=mix(geoColor,geoStubble,geoFarm*(1.-geoWinter)*.43);
+geoColor*=1.+geoFarm*(.066*geoRow-geoRidge*(.13+.10*geoWinter)+.22*(geoCrop-.67));
 float geoMacro=.85+geoField.b*.28;
 float geoWash=sin(geoTime*1.24+geoField.g*6.0);
 float geoWet=geoSand*(1.0-smoothstep(6.0,41.0,geoStrandDistance-geoWash*4.0));
@@ -274,7 +293,8 @@ geoWet=max(geoWet,geoRunoff*.62);
 geoPuddle=clamp(max(geoPuddle,geoRunoff*smoothstep(.64,.91,geoGrain.b)*.57),0.,1.);
 geoColor*=geoMacro*(1.0-geoWet*.29);
 geoColor=mix(geoColor,vec3(.105,.189,.168),geoPuddle*.72);
-diffuseColor.rgb=mix(geoColor,diffuseColor.rgb,geoKeep)*mix(vec3(1.035,1.03,1.015),vec3(.80,.85,.94),cloudShade(vGeoWorld.xz));
+vec3 geoPaving=diffuseColor.rgb*(1.+.64*geoRelief+.43*(geoGrain.a-.5)+.36*(geoEarth.g-.2));
+diffuseColor.rgb=mix(geoColor,geoPaving,geoKeep)*mix(vec3(1.035,1.03,1.015),vec3(.80,.85,.94),cloudShade(vGeoWorld.xz));
 diffuseColor.rgb*=mix(vec3(1.0),geoSkyTint,.16)*(1.-geoKeep*frontWet*.18);
 `)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
@@ -302,7 +322,7 @@ vec3 geoBump=mix(vec3(floorBump.x,0.0,floorBump.y),rockBump,geoRock)*(.3+geoRock
 normal=normalize(mix(normal,normalize(mat3(viewMatrix)*normalize(vGeoNormal+geoBump*(1.0-geoPuddle*.8))),1.0-geoKeep));`)
     .replace('#include <aomap_fragment>','#include <aomap_fragment>\nreflectedLight.indirectDiffuse*=mix(1.0,geoDetail.a,.5*(1.0-geoKeep));');
   };
-  material.customProgramCacheKey=()=>`世界地表材质数组:6:${cold}:${!!game.map.snowToSea}`;
+  material.customProgramCacheKey=()=>`世界地表材质数组:7:${game.map.climate}:${!!game.map.snowToSea}`;
   material.userData.landscapeUniforms=uniforms;return material;
 }
 

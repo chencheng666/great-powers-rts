@@ -1,12 +1,14 @@
 # 大国崛起 · 山海防线
 
-原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页与免安装版 **6.1.0「玩家共创」** 保留六张常规地图，单机支持战术暂停、预排航点、队形切换、护卫跟随和步兵掩体辅助。
+原创、开源的三维即时战略游戏，主要面向桌面浏览器。网页与免安装版 **6.1.1「玩家共创」** 保留六张常规地图，单机支持战术暂停、预排航点、队形切换、护卫跟随和步兵掩体辅助。
+
+在田埂、林带和车辙之间辨认掩体。折线壕沿原有掩体布置，车辆仍可穿过阵地。
 
 从「战区行动」打开[地图与任务](https://www.daguojueqi.site/play/?operation=studio)，编辑地形、胜负条件和一次性事件，生成可在离线版导入的作品码。也可以进入[大国时代](https://www.daguojueqi.site/play/?operation=empire)，在雪岭入海经营五个区域。单机按 J 调度护航、查看军团和复盘，在线双人战役由两位玩家共同指挥一方。
 
 「潮汐接力」在雪岭入海加入 3 对 3 单机运输赛。与两名电脑队友共享比分，交替调度海运与空运。随队镜头可以追随转向，按 F8 保存无界面实机画面。三段雪岭战役、旧存档与独立六方实验入口继续保留。
 
-**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [6.1.0 更新说明](docs/releases/v6.1.0.md) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
+**[国内官网](https://www.daguojueqi.site/) · [单机与双人试玩](https://www.daguojueqi.site/play/) · [下载中心](https://www.daguojueqi.site/downloads/) · [6.1.1 更新说明](docs/releases/v6.1.1.md) · [问题与建议](https://github.com/chencheng666/great-powers-rts/issues)**
 
 ![深蓝生命线舰队与岛礁实机](docs/releases/v2.0.0-images/deepblue-command.png)
 

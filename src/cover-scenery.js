@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { onMapRoad } from './map-scenery.js';
+import { onMapRoad, onPavement } from './map-scenery.js';
 
 const span = 28;
 
 // 四角各两段沙袋，保留中间的通行口。地形只读，避开悬崖、建筑、水面和道路。
-export function coverPlacements(game, elevation, props = []) {
+export function coverPlacements(game, elevation, props = [], routes = []) {
   const { map } = game, points = [];
   if (map.future || !map.cover?.length) return points;
   const occupied = [...game.buildings, ...game.beacons, ...game.oil, ...(game.resourceSites || [])];
@@ -16,7 +16,7 @@ export function coverPlacements(game, elevation, props = []) {
       const cornerZ = (sz > 0 ? y1 : y2) + sz * 6;
       for (const alongX of [true, false]) {
         const x = cornerX + (alongX ? sx * 14 : 0), z = cornerZ + (alongX ? 0 : sz * 17);
-        if (onMapRoad(map, x, z, 15) || game.isGroundBlocked(x, z, 15)) continue;
+        if (onPavement(routes,x,z,16) || onMapRoad(map, x, z, 15) || game.isGroundBlocked(x, z, 15)) continue;
         if (occupied.some(p => Math.hypot(p.x - x, p.y - z) < (p.size || 45) * .72 + 16)) continue;
         if (props.some(p => Math.hypot(p.x - x, p.z - z) < p.width * .58 + 16)) continue;
         const edge = span / 2, dx = alongX ? edge : 0, dz = alongX ? 0 : edge;
@@ -88,4 +88,126 @@ export function sandbagMaterial() {
   return new THREE.MeshStandardMaterial({
     name: '野战掩体织物', map, bumpMap:map, bumpScale:.18, roughness:.99, vertexColors:true
   });
+}
+
+// 只在规则已有的掩体内挖折线壕。按短段裁开道路、桥面和设施的缺口，保留步兵出入口。
+export function trenchLines(game, routes) {
+  const { map } = game;
+  if (map.future || !map.cover?.length) return [];
+  const sites = [...game.buildings, ...game.oil, ...game.beacons, ...game.ore, ...(game.resourceSites || [])];
+  const lines = [];
+  for (const { x1, x2, y1, y2 } of map.cover) {
+    const w = x2-x1, h = y2-y1;
+    if (Math.min(w,h) < 92) continue;
+    const sign = (x1+x2) < game.world.width ? 1 : -1;
+    const xy = (u,v) => [(x1+x2)/2 + sign * (u-.5) * (w-34), y1+17+v*(h-34)];
+    const flip = Math.sin(x1*11 + y1*5) > 0;
+    const bends = w < 160
+      ? (flip ? [[.53,0],[.53,.4],[.24,.62],[.34,1]] : [[.35,0],[.69,.23],[.64,.69],[.45,1]])
+      : [[.48,0],[.48,.19],[.69,.29],[.69,.52],[.38,.65],[.38,.86],[.59,1]];
+    const paths = [bends];
+    if (w >= 160) paths.push([[.69,.52],[.46,.47],[.29,.56],[.04,.56]]);
+    if (w >= 300) paths.push([[.48,.19],[.28,.23],[.18,.12],[0,.12]],[[.38,.86],[.61,.82],[.78,.9],[1,.9]]);
+    for (const path of paths) {
+      let line = [];
+      const flush = () => {
+        if (line.length > 1) lines.push(line);
+        line = [];
+      };
+      for (let i=1; i<path.length; i++) {
+        const [x,z] = xy(...path[i-1]), [ex,ez] = xy(...path[i]);
+        const n = Math.max(1,Math.round(Math.hypot(ex-x,ez-z)/14));
+        for (let k=0; k<n; k++) {
+          const at = t => [x+(ex-x)*t/n, z+(ez-z)*t/n];
+          const [cx,cz] = at(k+.5);
+          const radius = 15 + Math.hypot(ex-x,ez-z)/(2*n);
+          if (onPavement(routes,cx,cz,radius) || game.isGroundBlocked(cx,cz,radius) ||
+            sites.some(p=>Math.hypot(p.x-cx,p.y-cz)<(p.size || 44)*.63+radius)) {
+            flush();
+            continue;
+          }
+          if (!line.length) line.push(at(k));
+          line.push(at(k+1));
+        }
+      }
+      flush();
+    }
+  }
+  return lines;
+}
+
+export function paintTrenches(ctx, mask, lines, snow) {
+  for (const paint of [ctx,mask]) {
+    paint.save();
+    paint.lineJoin = paint.lineCap = 'round';
+    paint.beginPath();
+    for (const line of lines) line.forEach(([x,y],i)=>i ? paint.lineTo(x,y) : paint.moveTo(x,y));
+    const stroke = (width,color) => { paint.lineWidth=width; paint.strokeStyle=color; paint.stroke(); };
+    if (paint === mask) {
+      stroke(47,'#333'); stroke(33,'#777'); stroke(24,'#fff');
+    } else {
+      stroke(40,snow ? '#847b695e' : '#49351d8f');
+      stroke(30,snow ? '#978f81b8' : '#795d40bc');
+      stroke(23,snow ? '#988e78' : '#816545');
+      stroke(19,'#554636');
+      stroke(13,'#29251e');
+      paint.lineCap='butt'; paint.setLineDash([2.5,1.6]);
+      stroke(7,'#73604b');
+    }
+    paint.restore();
+  }
+  // 散土铺在两侧，木板和土垒由独立的实例投影。
+  ctx.save();
+  for (const line of lines) for (let i=1; i<line.length; i++) {
+    const [x,z]=line[i-1], dx=line[i][0]-x, dz=line[i][1]-z;
+    const length=Math.hypot(dx,dz);
+    ctx.save(); ctx.translate(x,z); ctx.rotate(Math.atan2(dz,dx));
+    ctx.globalCompositeOperation = 'multiply';
+    for (let j=0; j<length*1.8; j++) {
+      const v=Math.sin((x+j)*34+z*12)*9741.7, t=v-Math.floor(v);
+      ctx.fillStyle=['#493527a3','#82684c9c','#bca688ac','#4a3d32a4'][j%4];
+      ctx.fillRect(j/1.8,(j%2 ? 1 : -1)*(9+t*13),1+t*2.5,1.8);
+    }
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+export function trenchPlacements(lines, ground) {
+  const points = [];
+  for (const line of lines) for (let i=1;i<line.length;i++) {
+    const [x,z]=line[i-1], [u,v]=line[i];
+    const run=Math.hypot(u-x,v-z), rise=ground(u,v)-ground(x,z);
+    if (run<6 || Math.abs(rise)>run*.32) continue;
+    const cx=(x+u)/2, cz=(z+v)/2;
+    points.push({name:'trench',x:cx,z:cz,angle:Math.atan2(z-v,u-x),pitch:Math.atan2(rise,run),
+      heightOffset:ground(cx,cz)-.45,scale:Math.hypot(run,rise),verticalScale:14,depthScale:14,width:22});
+  }
+  return points;
+}
+
+// 两侧木桩压住护壁，外侧覆土。归一化到一段的长度，全图只增加一个实例批次。
+export function trenchGeometry(snow) {
+  const parts = [];
+  function part(g,x,y,z,color) {
+    const tint = new THREE.Color(color);
+    const colors = [];
+    g.translate(x,y,z).scale(1/14,1/14,1/14);
+    for(let i=0; i<g.attributes.position.count; i++) {
+      const shade=.61+Math.max(0,g.attributes.position.getY(i))*1.72;
+      colors.push(tint.r*shade,tint.g*shade,tint.b*shade);
+    }
+    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    parts.push(g);
+  }
+  for (const s of [-1,1]) {
+    const bank = new THREE.CylinderGeometry(2.6,5.2,5.2,6,1,false,Math.PI/2);
+    bank.scale(1.85,1,1.09);
+    part(bank,s*.67,1,s*10,snow?'#9a9487':'#836948');
+    for (let j=0;j<3;j++) part(new THREE.BoxGeometry(14,1.48,1.12),0,.38+j*1.53,s*6.5,j===2?'#998468':'#66533d');
+    for (const dx of [-5,3]) part(new THREE.BoxGeometry(1.35,5.9,1.47),dx,1.96,s*5.5,'#584836');
+  }
+  const result = mergeGeometries(parts);
+  parts.forEach(p=>p.dispose());
+  return result;
 }

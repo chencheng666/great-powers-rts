@@ -16,7 +16,7 @@ export function terrainHeight(game, x, z) {
   }
   const water = game.map.water;
   if (water && x > water.x1 && x < water.x2) return -15;
-  if (!game.map.future && !game.map.industrial && game.map.barriers.some(r => x > r.x1 && x < r.x2 && z > r.y1 && z < r.y2)) return -28;
+  if (!game.map.workshop && !game.map.future && !game.map.industrial && game.map.barriers.some(r => x > r.x1 && x < r.x2 && z > r.y1 && z < r.y2)) return -28;
   if(game.map.industrial)return 0;
   const edge = Math.min(x, game.world.width - x), road = clamp((Math.abs(z - game.homeY) - 70) / 150, 0, 1);
   const base = clamp((edge - 650) / 240, 0, 1);

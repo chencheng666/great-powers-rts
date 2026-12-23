@@ -50,9 +50,10 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
-import { coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
+import { farmland, paintExcavation, paintFields, paintRoad, shelterbelt } from './field-landscape.js';
+import { trenchLines, paintTrenches, trenchPlacements, trenchGeometry, coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
 import { formaScenery } from './forma-world.js';
-import { onMapRoad, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
+import { onPavement, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
 import { realisticEffects } from './realistic-fx.js';
 import { orderRoutes } from './order-routes.js';
@@ -286,24 +287,18 @@ export class Renderer {
       const palette=['rgba(35,91,62,.14)','rgba(220,233,237,.77)','rgba(181,112,44,.32)'];
       ctx.fillStyle=palette[this.game.map.workTheme];
       ctx.fillRect(0,0,this.world.width,this.world.height);
-      for(const rect of this.game.map.cover){
-        ctx.fillStyle='#6b563c66';ctx.fillRect(rect.x1,rect.y1,rect.x2-rect.x1,rect.y2-rect.y1);
-      }
     }
     const maskSize=1024,maskFactor=maskSize/this.world.width,roadCanvas=makeCanvas(maskSize,Math.ceil(this.world.height*maskFactor)),roadContext=roadCanvas.getContext('2d');
     roadContext.fillStyle='#000';roadContext.fillRect(0,0,roadCanvas.width,roadCanvas.height);roadContext.scale(maskFactor,maskFactor);
     if(this.game.map.industrial){roadContext.fillStyle='#fff';roadContext.fillRect(850,300,3200,2300);}
     paintCaiAprons(roadContext,this.game.map,true);
+    this.plots = farmland(this.game);
+    paintFields(roadContext, this.plots);
+    this.pavedRoutes = [];
     const road = (points, width) => {
       roadContext.beginPath();roadContext.moveTo(...points[0]);points.slice(1).forEach(p=>roadContext.lineTo(...p));roadContext.lineCap=roadContext.lineJoin='round';roadContext.strokeStyle='#fff';roadContext.lineWidth=width+13;roadContext.stroke();
-      const trace = () => { ctx.beginPath(); ctx.moveTo(...points[0]); points.slice(1).forEach(point => ctx.lineTo(...point)); };
-      trace(); ctx.lineJoin = 'round'; ctx.strokeStyle = '#686962'; ctx.lineWidth = width + 11; ctx.stroke();
-      trace(); ctx.strokeStyle = '#454a4b'; ctx.lineWidth = width; ctx.stroke();
-      trace(); ctx.strokeStyle = '#535758'; ctx.lineWidth = width - 7; ctx.stroke();
-      for (const side of [-1, 1]) {
-        ctx.save(); ctx.translate(0, side * width * .22); trace(); ctx.strokeStyle = 'rgba(23,28,27,.23)'; ctx.lineWidth = 5; ctx.stroke(); ctx.restore();
-      }
-      ctx.setLineDash([18, 25]); trace(); ctx.strokeStyle = 'rgba(222,218,183,.43)'; ctx.lineWidth = 1.4; ctx.stroke(); ctx.setLineDash([]);
+      this.pavedRoutes.push({points, width});
+      paintRoad(ctx, points, width, this.game.map.climate);
     };
     const cy = this.game.homeY;
     if (!this.game.map.future && !this.game.map.islands && !this.game.map.roads) road([[-20, cy], [520, cy], [this.world.width - 520, cy], [this.world.width + 20, cy]], 54);
@@ -342,11 +337,14 @@ export class Renderer {
         ctx.fillStyle = shore; ctx.fillRect(edge - 54, 0, 108, this.world.height);
       }
       ctx.fillStyle = '#334044'; ctx.fillRect(water.x1, 0, water.x2 - water.x1, this.world.height);
-    } else if (!islands && !this.game.map.future && !this.game.map.ridges && !this.game.map.industrial) for (const rect of this.game.map.barriers) {
+    } else if (!islands && !this.game.map.future && !this.game.map.ridges && !this.game.map.industrial && !this.game.map.workshop) for (const rect of this.game.map.barriers) {
       ctx.fillStyle = '#242e2c'; ctx.fillRect(rect.x1, rect.y1, rect.x2 - rect.x1, rect.y2 - rect.y1);
       ctx.fillStyle = 'rgba(98,99,84,.55)'; ctx.fillRect(rect.x1 - 12, rect.y1, 22, rect.y2 - rect.y1); ctx.fillRect(rect.x2 - 10, rect.y1, 22, rect.y2 - rect.y1);
     }
     paintTheaterGround(ctx,this.game.map,road,image);
+    this.trenches = trenchLines(this.game, this.pavedRoutes);
+    paintExcavation(ctx,roadContext,this.trenches,this.game.map.workshop ? this.game.map.barriers : []);
+    if (this.trenches.length) paintTrenches(ctx,roadContext,this.trenches,this.game.map.climate==='cold');
     const texture = this.track(new THREE.CanvasTexture(canvas)); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = Math.min(8, this.webgl.capabilities.getMaxAnisotropy());
     const geometry = this.track(new THREE.PlaneGeometry(this.world.width, this.world.height, Math.min(this.mobileBudget?224:384,Math.ceil(this.world.width/(this.mobileBudget?30:20))), Math.min(this.mobileBudget?160:256,Math.ceil(this.world.height/(this.mobileBudget?30:20))))); geometry.rotateX(-Math.PI / 2); geometry.translate(this.world.width / 2, 0, this.world.height / 2);
     const positions = geometry.attributes.position;
@@ -566,35 +564,44 @@ export class Renderer {
     this.theaterScenery=createTheaterScenery(this.game,r=>this.track(r),(x,y)=>this.elevation(x,y));
     for(const entry of this.theaterScenery)this.scene.add(entry.group);
     const props = this.createMapProps();
-    const points = { tree: [], rock: [] }, forbidden = [...props.map(p => ({ x: p.x, y: p.z, size: p.width })), ...this.game.buildings, ...this.game.ore, ...this.game.oil, ...this.game.beacons,...(this.game.resourceSites||[])];
+    const points = { tree: [], rock: [] }, forbidden = [...props.filter(p=>p.name!=='trench').map(p => ({ x: p.x, y: p.z, size: p.width })), ...this.game.buildings, ...this.game.ore, ...this.game.oil, ...this.game.beacons,...(this.game.resourceSites||[])];
     const density = this.game.map.snowToSea?(this.mobileBudget?2100:6200):Math.min(850,Math.round(this.world.width*this.world.height/(2240*1440)*230));
     const yards=(this.game.map.harbors||[]).filter(h=>h.berthCount).map(h=>({
       harbor:h,ends:caiQuayEnds(h),cos:Math.cos(h.angle),sin:Math.sin(h.angle)
     }));
-    for (let i = 0; i < density; i++) {
-      const x = 45 + hash(i, 91) * (this.world.width - 90), z = 40 + hash(i, 193) * (this.world.height - 80);
+    const belt = shelterbelt(this.plots);
+    const limit = Math.min(belt.length, this.mobileBudget ? 140 : 420);
+    for (let i = 0; i < density + limit; i++) {
+      const sapling = i < density ? null : belt[Math.floor((i - density) * belt.length / limit)];
+      const x = sapling?.x ?? 45 + hash(i, 91) * (this.world.width - 90);
+      const z = sapling?.z ?? 40 + hash(i, 193) * (this.world.height - 80);
+      if (x < 36 || z < 36 || x > this.world.width-36 || z > this.world.height-36 ||
+        this.game.map.cover?.some(r => x > r.x1-28 && x < r.x2+28 && z > r.y1-28 && z < r.y2+28)) continue;
       if(yards.some(({harbor,ends,cos,sin})=>{
         const dx=x-harbor.x, dz=z-harbor.y, depth=dx*cos+dz*sin, along=dz*cos-dx*sin;
         return depth>=-70 && depth<=CAI_QUAY_DEPTH+15 && along>=ends[0]-12 && along<=ends[1]+12;
-      }) || onMapRoad(this.game.map,x,z,12))continue;
+      }) || onPavement(this.pavedRoutes,x,z,18))continue;
       if(this.game.map.islands && islandDistance(this.game.map,x,z)<55)continue;
-      if ((!this.game.map.snowToSea && Math.abs(z - this.game.homeY) < 145) || forbidden.some(item => Math.hypot(item.x - x, item.y - z) < Math.max(100, (item.size || 0) * 1.2))) continue;
+      if ((!this.game.map.snowToSea && Math.abs(z - this.game.homeY) < (sapling ? 70 : 145)) || forbidden.some(item => Math.hypot(item.x - x, item.y - z) < Math.max(sapling ? 61 : 100, (item.size || 0) * 1.2))) continue;
       if (this.game.map.noBuild.some(rect => x > rect.x1 - 25 && x < rect.x2 + 25 && z > rect.y1 - 25 && z < rect.y2 + 25)) continue;
       const surface=this.game.map.snowToSea?snowSurface(this.game.map,x,z):null;
       if(surface&&hash(i,88)>Math.max(.12,surface.forest*.94+surface.snow*.42+surface.wetland*.35))continue;
       const height = this.elevation(x, z);
       const crest = height > 80;
-      const kind = this.game.map.future || crest || surface?.desert>.5 || surface?.wetland>.45 ? 'rock' : hash(i, 71) > .24 ? 'tree' : 'rock';
+      if (sapling && (crest || surface?.desert > .5 || surface?.wetland > .35)) continue;
+      const rocky = this.game.map.future || crest || surface?.desert>.5 || surface?.wetland>.45;
+      const kind = !rocky && (sapling || hash(i, 71) > .24) ? 'tree' : 'rock';
       const rockScale = crest ? 20 + hash(i, 45) * 21 : 12 + hash(i, 45) * 11;
-      const point = { x, z, snow:surface?.snow>.52, scale: kind === 'tree' ? 8 + hash(i, 25) * 7 : rockScale, angle: hash(i, 33) * TAU };
+      const point = { x, z, snow:this.game.map.climate==='cold'||surface?.snow>.52, scale: kind === 'tree' ? (sapling ? 4 : 8) + hash(i, 25) * 7 : rockScale, angle: hash(i, 33) * TAU };
       if (['tree', 'rock'].some(otherKind => points[otherKind].some(other => Math.hypot(other.x - x, other.z - z) < sceneryFootprint(point, kind === 'tree') + sceneryFootprint(other, otherKind === 'tree') + 8))) continue;
       points[kind].push(point);
     }
     if(this.game.map.workshop)for(const rect of this.game.map.barriers){
       // 岩体和碰撞来自同一格，种子取自坐标，切回编辑器再开局时形状不变。
       for(let i=0;i<9;i++){
-        const x=rect.x1+18+32*(i%3),z=rect.y1+20+34*Math.floor(i/3),n=hash(x,z,i+8);
-        points.rock.push({x,z,snow:this.game.map.climate==='cold',scale:30+n*9,verticalScale:41+n*29,heightOffset:this.elevation(x,z)-6,angle:n*TAU});
+        const x=rect.x1+18+32*(i%3)+10*(hash(rect.x1,i)-.5);
+        const z=rect.y1+20+34*Math.floor(i/3)+10*(hash(rect.y1,i)-.5),n=hash(x,z,i+8);
+        points.rock.push({x,z,snow:this.game.map.climate==='cold',scale:30+n*9,verticalScale:26+n*31,heightOffset:this.sampleGround(x,z)-6,angle:n*TAU});
       }
     }
     if (this.game.mapId === 'canyon') for (const rect of this.game.map.barriers) {
@@ -650,8 +657,9 @@ export class Renderer {
 
   createMapProps() {
     const ground = this.sampleGround;
-    const points = mapSceneryPoints(this.game, ground);
-    points.push(...coverPlacements(this.game, ground, points));
+    const points = mapSceneryPoints(this.game, ground, this.pavedRoutes);
+    points.push(...coverPlacements(this.game, ground, points, this.pavedRoutes));
+    points.push(...trenchPlacements(this.trenches, ground));
     const dummy = new THREE.Object3D();
     const groups = new Map();
     for (const point of points) {
@@ -660,7 +668,7 @@ export class Renderer {
     }
     for (const [name, transforms] of groups) {
       const data = SCENERY_MESHES[name];
-      const authored = name === 'sandbags' ? sandbagGeometry() : formaScenery(name);
+      const authored = name === 'trench' ? trenchGeometry(this.game.map.climate==='cold') : name === 'sandbags' ? sandbagGeometry() : formaScenery(name);
       const geometry = this.track(authored || new THREE.BufferGeometry());
       if (!authored) {
         geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));
@@ -679,7 +687,7 @@ export class Renderer {
       transforms.forEach((point, i) => {
         dummy.position.set(point.x, point.heightOffset ?? this.sampleGround(point.x, point.z), point.z);
         dummy.rotation.set(0, point.angle, point.pitch || 0);
-        dummy.scale.setScalar(point.scale);
+        dummy.scale.set(point.scale, point.verticalScale ?? point.scale, point.depthScale ?? point.scale);
         dummy.updateMatrix();
         mesh.setMatrixAt(i, dummy.matrix);
       });
@@ -700,7 +708,7 @@ export class Renderer {
 
   createFoliage(points) {
     const geometry = this.track(new THREE.PlaneGeometry(1, 1)), dummy = new THREE.Object3D();
-    for (let variant = 0; variant < (this.game.map.snowToSea?8:4); variant++) {
+    for (let variant = 0; variant < (this.game.map.snowToSea||this.game.map.climate==='cold'?8:4); variant++) {
       const snowy=variant>=4;
       const texture = spriteTexture(`tree_${variant%4}`), transforms = points.filter((point, i) => i % 4 + (point.snow?4:0) === variant);
       if(!transforms.length)continue;
@@ -910,7 +918,7 @@ export class Renderer {
         layer.visibility[index] = Number(known);
         dirty = true;
         if (foliage) this.placeFoliage(dummy, point, foliage, angle, known);
-        else { dummy.position.set(point.x, point.heightOffset ?? this.sampleGround(point.x, point.z), point.z); dummy.rotation.set(0, point.angle, point.pitch || 0); dummy.scale.set(known ? point.scale : 0, known ? point.verticalScale || point.scale : 0, known ? point.scale : 0); }
+        else { dummy.position.set(point.x, point.heightOffset ?? this.sampleGround(point.x, point.z), point.z); dummy.rotation.set(0, point.angle, point.pitch || 0); dummy.scale.set(known ? point.scale : 0, known ? point.verticalScale ?? point.scale : 0, known ? point.depthScale ?? point.scale : 0); }
         dummy.updateMatrix(); mesh.setMatrixAt(index, dummy.matrix);
       });
       if (dirty) mesh.instanceMatrix.needsUpdate = true;
