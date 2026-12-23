@@ -71,7 +71,7 @@ import { battleElevation, battleAzimuth, groundPan, groundExtents } from './batt
 import { damagePresentation, damagedMaterial, structuralDamage, confirmedShipLoss, sinkingPose } from './damage-presentation.js';
 import { submarinePose, animateLandingCraft, landingCargoLayout, landingDetailPlan } from './naval-presentation.js';
 import { animateFacility, drawRepairBadge } from './facility-motion.js';
-import { animateStride, sampleFooting, updatePersonnelPosture, unitAnimation, weaponElevation } from './unit-animation.js';
+import { animateStride, trenchDepth, sampleFooting, updatePersonnelPosture, unitAnimation, weaponElevation } from './unit-animation.js';
 import { animateStrategicEquipment } from './deterrence-models.js';
 import { isLifeline, FREIGHT_LANES, freightLanePoints } from './maritime-logistics.js';
 import { FREIGHT_TYPES } from './logistics-economy.js';
@@ -1446,7 +1446,8 @@ export class Renderer {
         const nominal = Math.max(0, ground) + cruise;
         const overRidge = entity.type === 'freightPlane' && this.game.map.snowToSea && !this.game.aircraftGrounded(entity);
         const cruiseHeight = overRidge ? cargoOverRidge(this.game.map,entity.x,entity.y,nominal) : nominal;
-        const animation = unitAnimation(entry, entity, dt, this.game.time);
+        const trench=!!entry.upperBody && inTrench(this.game,entity);
+        const animation = unitAnimation(entry, entity, dt, this.game.time,trench);
         if (entry.upperBody && entity.type === 'rifle') {
           const aimTarget = this.game.getEntity(entity.order?.type === 'attack' ? entity.order.targetId : entity.targetId);
           const shot = shotAims.get(entity.id);
@@ -1542,7 +1543,7 @@ export class Renderer {
         if (entry.upperBody) {
           entry.upperBody.rotation.y = clamp(Math.atan2(Math.sin(entry.heading - animation.turret), Math.cos(entry.heading - animation.turret)), -1.1, 1.1);
           wetGroundMotion(animation,this.weather,entity.angle,dt);
-          updatePersonnelPosture(entry, animation, entity, this.game, dt, animation.aiming);
+          updatePersonnelPosture(entry, animation, entity, this.game, dt, animation.aiming,trench);
           sampleFooting(entry, this.sampleGround, detail.near.has(entity.id) || this.field?.id === entity.id);
         }
         const detailedTracks=detail.tracks&&framed.has(entity.id);
@@ -1600,7 +1601,7 @@ export class Renderer {
         const size=infantry?16:28;
         entry.deliveryCanopy.scale.setScalar(size);entry.deliveryCanopy.position.set(entity.x,height+size*1.35,entity.y);entry.deliveryCanopy.visible=visible;
       }else if(entry.deliveryCanopy){this.scene.remove(entry.deliveryCanopy);entry.deliveryCanopy=null;}
-      const depth=inTrench(this.game,entity)?(this.game.time-entity.lastFireAt<.24?2.8:5.2):0;
+      const depth=entry.upperBody?trenchDepth(entry):0;
       entry.model.position.set(entity.x, height-depth, entity.y);
       if (entry.airShadow) {
         const rotor = UNITS[entity.type].tags.includes('rotorcraft') || entry.model.userData.tandemRotors;

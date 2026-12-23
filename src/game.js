@@ -1,3 +1,4 @@
+import { RAISE_TIME, prepareTrenchShot, takeShelter, underFire } from './trench-combat.js';
 import { initTrenches, inTrench, enterTrench, canEnter, updateDig, followTrench, stepAlongTrench, trenchOverlaps } from './trenches.js';
 import { updateCooperation } from './cooperative.js';
 import { earnMerit, veteranFactor } from './regiment.js';
@@ -702,6 +703,7 @@ export class Game {
       }
       if (side === 0) this.events.notice?.('蜂群已抵达目标区域');
     } else {
+      takeShelter(this,side,x,y,245);
       for (const target of [...this.enemyUnits(side), ...this.enemyBuildings(side)]) {
         const d = distance(target, { x, y });
         if (d > 245) continue;
@@ -938,6 +940,16 @@ export class Game {
   }
 
   updateUnit(u, dt) {
+    // 每帧仅对仍能瞄准的目标续接探身，失去视野或接到停火令立刻收枪。
+    const aimStarted=u.trenchAimAt;
+    if(aimStarted!==undefined)delete u.trenchAimAt;
+    if(u.trenchDuckUntil!==undefined) {
+      if(underFire(u,this.time)&&inTrench(this,u)){
+        u.fireTimer=Math.max(0,u.fireTimer-dt);
+        return;
+      }
+      delete u.trenchDuckUntil;
+    }
     if(frontlineEnabled(this)&&this.updateReinforcementFlight(u,dt))return;
     if(u.deliveryUntil>this.time)return;
     if(u.deliveryUntil){delete u.deliveryUntil;delete u.deliveryKind;}
@@ -1076,7 +1088,11 @@ export class Game {
       const moving = u.order?.type === 'move' || this.time - (u.lastMovedAt ?? -10) < .12;
       if (d.deployTime) u.deployProgress = moving || dist > reach ? 0 : Math.min(d.deployTime, u.deployProgress + dt);
       const flights = u.type === 'carrier' ? this.projectiles.filter(p => !p.finished && p.sourceId === u.id && p.kind === 'wing').length : 0;
-      if (dist >= (d.minRange || 0) && dist <= reach && clear && aircraftCanFire(u, target, this.map.future) && u.fireTimer <= 0 && !(u.ewSuppressedUntil > this.time) && !u.overheated && (!d.deployTime || u.deployProgress >= d.deployTime) && (u.type !== 'carrier' || flights < u.wing)) {
+      const trenchRifle=entrenched && u.type==='rifle';
+      const canShoot = dist >= (d.minRange || 0) && dist <= reach && clear && aircraftCanFire(u, target, this.map.future) && !(u.ewSuppressedUntil > this.time) && !u.overheated && (!d.deployTime || u.deployProgress >= d.deployTime) && (u.type !== 'carrier' || flights < u.wing);
+      if (canShoot && (trenchRifle
+        ? u.fireTimer<=RAISE_TIME+1e-6 && prepareTrenchShot(this,u,target,aimStarted)
+        : u.fireTimer<=0)) {
         u.turretAngle = Math.atan2(target.y - u.y, target.x - u.x);
         this.fire(u, target, this.unitDamage(u, target), u.type);
         if (d.ammo && !isLunarRobot(this.map, u.type) && !unlimitedAmmo(this, u)) u.ammo--;
@@ -1327,6 +1343,8 @@ export class Game {
     const tags = target.kind === 'unit' ? UNITS[target.type].tags : [];
     const stun = source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'middleeast' && (tags.includes('drone') || tags.includes('vehicle')) ? 1.5 : 0;
     const hit = { target, amount, side: source.owner, sourceId: source.id, stun };
+    // 直射炮按命中位置触发，和本帧的伤害一起结算，避免单位更新顺序影响回击。
+    if(['tank','turret','railgun'].includes(style))hit.shell={x:target.x,y:target.y,radius:style==='railgun'?55:38};
     if (this.collectingHits) this.pendingHits.push(hit);
     else this.applyHit(hit);
     if (source.type === 'elite' && (source.equipmentFaction || this.players[source.owner].faction) === 'nato' && tags.includes('drone')) {
@@ -1343,6 +1361,7 @@ export class Game {
   }
 
   applyHit(hit) {
+    if(hit.shell)takeShelter(this,hit.side,hit.shell.x,hit.shell.y,hit.shell.radius);
     if (hit.target.hp <= 0) return;
     const before=hit.target.hp;
     this.damage(hit.target, hit.amount, hit.side);

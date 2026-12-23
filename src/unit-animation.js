@@ -1,8 +1,9 @@
+import { peeking, underFire } from './trench-combat.js';
 import { inTrench } from './trenches.js';
 import { inCover } from './tactical-rules.js';
 import { turnToward } from './projectile-flight.js';
 
-export function unitAnimation(entry, unit, dt, time) {
+export function unitAnimation(entry, unit, dt, time, trench=false) {
   entry.animation ??= { x: unit.x, y: unit.y, heading: unit.angle, turnTravel: 0, aimPitch: 0, travel: 0, phase: 0, turret: unit.turretAngle, shot: unit.lastFireAt ?? -100, recoilAge: 10, speed: 0 };
   const a = entry.animation;
   if (dt <= 0) return a;
@@ -14,9 +15,13 @@ export function unitAnimation(entry, unit, dt, time) {
   const turn = Math.atan2(Math.sin(unit.angle - a.heading), Math.cos(unit.angle - a.heading));
   if (distance < 150 && Math.abs(turn) < 1) a.turnTravel += turn * 1.48;
   a.heading = unit.angle;
-  a.phase += moving ? distance / 4.8 : 0;
+  a.phase += moving ? distance / (trench ? 3.55 : 4.8) : 0;
   a.speed += ((moving ? Math.min(1, distance / Math.max(dt * 65, .001)) : 0) - a.speed) * (1 - Math.exp(-dt * 14));
-  a.turret = turnToward(a.turret, unit.turretAngle, dt * 5);
+  // 低姿行军时沿壕看路，举枪时快速转向真实目标，开火帧与弹道一致。
+  const raised=trench && peeking(unit,time);
+  const facing=trench && !raised && moving ? unit.angle : unit.turretAngle;
+  a.turret = raised && time-unit.lastFireAt<.12 ? facing :
+    turnToward(a.turret, facing, dt * (raised ? 21 : trench ? 10 : 5));
   a.recoilAge += dt;
   if (Number.isFinite(unit.lastFireAt) && unit.lastFireAt > a.shot) {
     if (time - unit.lastFireAt < .5) a.recoilAge = 0;
@@ -28,31 +33,52 @@ export function unitAnimation(entry, unit, dt, time) {
 }
 
 // 低姿由真实的掩体范围触发。抬枪只响应已看见的目标、警戒、护卫或实际开火。
-function easePose(value, goal, dt) {
+function easePose(value, goal, dt, rate=10) {
   if (value === undefined) return goal;
   if (dt <= 0) return value;
   if (Math.abs(goal - value) < .001) return goal;
-  return goal + (value - goal) * Math.exp(-dt * 10);
+  return goal + (value - goal) * Math.exp(-dt * rate);
 }
 
-export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming) {
+// 壕底的高度只与入壕深度及显示比例有关。以约 4 个场景单位高的壕沿为参照，
+// 让射击时肩部高于胸墙，屈膝后头盔接近壕沿。姿势切换时不平移整个人物。
+export function trenchDepth(entry) {
+  return (entry.animation?.trench || 0)*Math.max(0,entry.scale*(entry.groundFactor||1)*1.13-4);
+}
+
+export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming, trench=inTrench(game,unit)) {
   const guard = unit.combatStance === 'guard', held = unit.combatStance === 'ceasefire';
-  const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && (inCover(game.map, unit) || inTrench(game,unit));
+  const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && inCover(game.map, unit);
   const speed = Math.max(0, Math.min(1, motion.speed));
   const working = unit.order?.type==='dig' && unit.order.progress>0;
-  const lower = working ? .29 + .13*Math.sin(game.time*8) : cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
-  motion.crouch = easePose(motion.crouch, lower, dt);
+  const duck = trench && underFire(unit,game.time);
+  const raised = trench && peeking(unit,game.time);
+  const fired = game.time - (unit.lastFireAt ?? -10) < .16;
+  const rate = duck ? 24 : raised ? 21 : 12;
+  const baseline = cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
+  const lower = duck ? .515 : working ? .29+.13*Math.sin(game.time*8) :
+    raised ? .012 : trench ? .245+.045*speed : baseline;
+  const bend = duck ? .88 : working ? .34 : raised ? .075 : .19+.29*speed;
+  motion.trench=easePose(motion.trench,trench?1:0,dt,16);
+  motion.fold=easePose(motion.fold,trench?bend:0,dt,rate);
+  motion.brace=easePose(motion.brace,duck?1:0,dt,rate);
+  motion.crouch=easePose(motion.crouch,lower,dt,trench?rate:10);
+  if(raised&&fired&&dt>0){
+    motion.crouch=lower;
+    motion.fold=bend;
+  }
   if (!entry.weaponPose || unit.type !== 'rifle') return;
   const shouldered = !held && (guard || aiming || cover || unit.escort?.leaderId != null);
-  const pitch = working ? -.76 : held ? -.54 : shouldered ? 0 : -.24;
-  const fired = game.time - (unit.lastFireAt ?? -10) < .16;
-  motion.carry = easePose(motion.carry, pitch, dt);
+  const pitch = duck ? -.56 : working ? -.76 : held ? -.54 :
+    raised ? 0 : trench ? -.24-.11*speed : shouldered ? 0 : -.24;
+  motion.carry = easePose(motion.carry, pitch, dt,rate);
   // 快速从行军切入射击时，开火帧的枪口也要对准目标。
-  if (fired && !held && dt > 0) motion.carry = 0;
+  if (fired && !held && !duck && !working && dt > 0) motion.carry = 0;
   const sway = Math.sin(motion.phase * 2) * speed * .04;
   const breath = Math.sin(game.time * 2.2 + unit.id) * .008 * (1 - speed);
   entry.weaponPose.position.x = -.028 * (motion.recoil || 0);
-  entry.weaponPose.rotation.z = motion.carry + .48 * motion.crouch + .085 * speed + sway + breath;
+  entry.weaponPose.rotation.z = motion.carry + (motion.fold||0) +
+    (1-motion.trench)*(.48*motion.crouch+.085*speed) + (raised?0:sway) + breath;
 }
 
 // 近景从地形采样局部切平面，静止时复用。桥沿等高度突变不反推到膝关节。
@@ -90,7 +116,11 @@ export function animateStride(entry, motion, id, time) {
   const crouch = motion.crouch || 0;
   const grade = entry.footing?.forward || 0, sideGrade = entry.footing?.side || 0;
   const drop = .107 * Math.abs(sideGrade) + (.043 + speed * .22) * Math.abs(grade);
-  upperBody.rotation.z = motion.aimPitch - .018 * (motion.recoil || 0) - .145 * speed - (motion.lean || 0) - .48 * crouch + .009 * breath;
+  const trench=motion.trench||0, brace=motion.brace||0;
+  const bend=(1-trench)*(.145*speed+.48*crouch)+(motion.fold||0);
+  upperBody.rotation.z = motion.aimPitch*(1-brace) - .018*(motion.recoil||0) - bend - (motion.lean||0) + .009*breath;
+  // 髋部稍向后坐，收紧躯干，避免前倾时重心越过前脚。
+  upperBody.position.x=-.18*(motion.fold||0);
   if (speed === 0 && entry.strideResting && entry.lastCrouch === crouch && entry.lastGrade === grade && entry.lastSide === sideGrade) {
     // 只有坡度与姿态都未变时，才沿用原先的腿部解。
     upperBody.position.y = .971 - crouch - drop + .004 * breath;
@@ -101,7 +131,7 @@ export function animateStride(entry, motion, id, time) {
   // 让不同人物错开落脚和呼吸，暂停或复用镜头时不依赖渲染帧计数。
   const cycle = (motion.phase / turn + (id % 97) * .381966) % 1;
   const contact = .4 - .23 * speed;
-  const stride = Math.min(.305, turn * 4.8 * contact / (2 * entry.scale * (entry.groundFactor || 1)));
+  const stride = Math.min(.305-.095*trench, turn * (4.8-1.25*trench) * contact / (2 * entry.scale * (entry.groundFactor || 1)));
   const beat = (cycle - contact * .5) * turn;
   const hip = .881 - crouch - drop - (.062 + .035 * Math.cos(beat * 2)) * speed;
   for (let i = 0; i < entry.strideJoints.length; i++) {
@@ -115,11 +145,11 @@ export function animateStride(entry, motion, id, time) {
     const forward = step * stride * speed + (i ? -1 : 1) * (.032 + crouch * .6) * (1 - speed);
     const floorY = grade * (forward - .01) + sideGrade * leg.position.z;
     // 后腿深屈时踮起脚跟。把鞋底前缘投影回坡面，脚尖仍是实际支点。
-    const toe = i * crouch * 2.5 * (1 - speed);
+    const toe = i * Math.min(.88,crouch * 2.5) * (1 - speed);
     const pitch = Math.atan(grade) - toe, sin = Math.sin(pitch), cos = Math.cos(pitch);
     const normalY = cos + grade * sin;
     const support = sole * Math.hypot(normalY, sideGrade) + .1445 * (grade * cos - sin);
-    const down = hip - support - (.225 + (motion.stepLift || 0)) * lift * lift * speed - floorY;
+    const down = hip - support - (.225 - .125*trench + (motion.stepLift || 0)) * lift * lift * speed - floorY;
     const reach = Math.hypot(forward, down);
     const bend = Math.acos(clampCos((reach * reach - thigh * thigh - calf * calf) / (2 * thigh * calf)));
     leg.position.y = hip;

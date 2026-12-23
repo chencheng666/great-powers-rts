@@ -1,3 +1,4 @@
+import { underFire, peeking } from './trench-combat.js';
 import { inTrench } from './trenches.js';
 import { trenchUI } from './trench-ui.js';
 import { coopProgress, COOP_STEPS } from './cooperative.js';
@@ -147,9 +148,11 @@ const backgroundPause = new BackgroundPause();
 const fmt = amount => Math.floor(amount).toLocaleString('zh-CN');
 const seconds = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 function trenchStatus(g,u) {
+  if(underFire(u,g.time)&&inTrench(g,u))return ' · 蹲下避炮';
   if(u.order?.type==='dig')return ' · 挖掘中';
   if(!inTrench(g,u))return u.order?.type==='trench'?' · 前往战壕':'';
-  if(g.time-u.lastFireAt<.8)return ' · 壕内射击';
+  if(peeking(u,g.time))return ' · 探身射击';
+  if(g.time-u.lastMovedAt<.18)return ' · 弯腰行进';
   return u.order?.type==='trench'?' · 沿壕移动':' · 战壕掩护';
 }
 const selectionStatus = entity => {

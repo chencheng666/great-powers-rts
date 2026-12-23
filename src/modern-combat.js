@@ -1,3 +1,4 @@
+import { takeShelter } from './trench-combat.js';
 import { caiServiceBerth, caiApproachPoint } from './cai-berths.js';
 import { cargoGrounded } from './cargo-airfield.js';
 import { isLandingShip,unitMissionReady } from './joint-operations.js';
@@ -274,6 +275,11 @@ export const modernCombat = {
       const remaining = distance(p, { x: p.toX, y: p.toY }), step = p.speed * flightDt * (jammed ? .5 : 1);
       const heading = Math.atan2(p.toY - p.y, p.toX - p.x);
       p.angle = ['wing', 'missile', 'loitering', 'torpedo'].includes(p.kind) ? turnToward(p.angle, heading, (p.kind === 'torpedo' ? 2 : p.kind === 'wing' ? 2.2 : 5) * dt) : heading;
+      const blastRadius=p.kind==='ballistic'?105:p.kind==='rocket'?65:p.kind==='bomb'?UNITS.bomber.splash:0;
+      if(blastRadius){
+        const eta=p.kind==='bomb'?p.fallDuration-p.age:(remaining-8)/p.speed;
+        if(eta>0 && eta<=.3)takeShelter(this,p.owner,p.toX,p.toY,blastRadius,.36);
+      }
       if (p.kind === 'bomb' && p.fallDuration && p.age < p.fallDuration) continue;
       if (remaining > step + 8) { p.x += Math.cos(p.angle) * step; p.y += Math.sin(p.angle) * step; }
       else if (p.returning) this.finishProjectile(p, false);
@@ -282,16 +288,19 @@ export const modernCombat = {
           const record = { target: entity, amount: p.amount, side: p.owner, sourceId:p.sourceId, stun: 0 };
           if (this.collectingHits) this.pendingHits.push(record); else this.applyHit(record);
         };
-        if (['ballistic', 'rocket', 'bomb'].includes(p.kind)) {
+        if (blastRadius) {
+          takeShelter(this,p.owner,p.toX,p.toY,blastRadius);
           for (const entity of [...this.units, ...this.buildings]) {
             if (this.isAlly(entity.owner,p.owner) || !alive(entity) || entity.kind === 'unit' && (UNITS[entity.type].tags.includes('submerged') || UNITS[entity.type].tags.includes('air') && !this.aircraftGrounded(entity))) continue;
             const gap = distance(entity, { x: p.toX, y: p.toY });
-            if (gap <= (p.kind === 'ballistic' ? 105 : p.kind === 'bomb' ? UNITS.bomber.splash : 65)) {
+            if (gap <= blastRadius) {
               const record = { target: entity, amount: p.amount * (1 - gap / (p.kind==='ballistic'?175:100)), side: p.owner, sourceId:p.sourceId, stun: 0 };
               if (this.collectingHits) this.pendingHits.push(record); else this.applyHit(record);
             }
           }
         } else if (target?.hp > 0 && !target.embarkedIn && distance(target, { x: p.toX, y: p.toY }) < 45 && (!UNITS[target.type]?.tags.includes('submerged') || this.canSeeEntity(p.owner, target))) hit(target);
+        if(['missile','loitering'].includes(p.kind) && !UNITS[p.targetType]?.tags.includes('air'))
+          takeShelter(this,p.owner,p.toX,p.toY,44);
         emitBattleSound(this, impactSound({ type: p.targetType }, p.kind), { x: p.toX, y: p.toY, owner: p.owner }, 'impact');
         this.effects.push({ type: 'explosion', x: p.toX, y: p.toY, targetType: p.targetType, size: p.kind === 'ballistic' ? 85 : p.kind === 'rocket' ? 42 : 24, owner: p.owner, age: 0, duration: p.kind==='ballistic'?1.2:.7 });
         if (p.kind === 'wing' && source?.hp > 0) p.returning = true;
