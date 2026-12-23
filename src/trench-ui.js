@@ -1,11 +1,11 @@
-import { canDig, canEnter, digPlan, digSpeed, inTrench, startDig, startRepair } from './trenches.js';
+import { canDig, canEnter, digPlan, digSpeed, inCrater, inTrench, startDig, startRepair } from './trenches.js';
 
 const el=id=>document.getElementById(id);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const setText=(node,text)=>{ if(node.textContent!==text)node.textContent=text; };
 
 export function trenchUI(state,{toast,refresh,clear,frontline}) {
-  const dig=el('dig-btn'),enter=el('trench-btn'),repair=el('repair-trench-btn'),panel=el('dig-panel');
+  const dig=el('dig-btn'),enter=el('trench-btn'),pit=el('crater-btn'),repair=el('repair-trench-btn'),panel=el('dig-panel');
   let draft=[],stroke=null,owner=null,chosen='',plan=null;
   const troops=g=>g.selected.map(id=>g.getEntity(id)).filter(u=>canEnter(u)&&u.owner===0);
   function sync() {
@@ -14,6 +14,10 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
     const workers=units.filter(canDig),busy=workers.find(u=>u.order?.type==='dig');
     const count=units.filter(u=>inTrench(g,u)).length;
     enter.hidden=!units.length;
+    const covered=units.filter(u=>inCrater(g,u)).length;
+    pit.hidden=!units.length||!g.shellCraters?.some(([x,y])=>g.hasExploredFor(0,x,y));
+    pit.classList.toggle('occupied',!!covered);
+    setText(pit.querySelector('span'),covered?'坑内'+covered:'入坑');
     dig.hidden=!workers.length;
     const job=workers.find(u=>u.order?.type==='repairTrench')?.order;
     repair.hidden=!workers.length||![...g.collapsedTrenches].some(([x,y,a,b])=>
@@ -22,9 +26,10 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
     setText(enter.querySelector('span'),count?'壕内'+count:'入壕');
     enter.classList.toggle('occupied',!!count);
     setText(dig.querySelector('span'),busy?Math.floor(100*busy.order.index/(busy.order.points.length-1))+'%':'挖壕');
-    if(['dig','trench','repairTrench'].includes(g.orderMode)&&(owner!==g||chosen!==g.selected.join()||
-      (g.orderMode==='dig'?dig:g.orderMode==='trench'?enter:repair).hidden||g.placingBuilding||g.pendingAbility||g.isControlLocked(0)))g.orderMode=null;
+    if(['dig','trench','repairTrench','crater'].includes(g.orderMode)&&(owner!==g||chosen!==g.selected.join()||
+      ({dig,trench:enter,repairTrench:repair,crater:pit})[g.orderMode].hidden||g.placingBuilding||g.pendingAbility||g.isControlLocked(0)))g.orderMode=null;
     repair.classList.toggle('active',g.orderMode==='repairTrench');
+    pit.classList.toggle('active',g.orderMode==='crater');
     dig.classList.toggle('active',g.orderMode==='dig');
     enter.classList.toggle('active',g.orderMode==='trench');
     panel.hidden=g.orderMode!=='dig';
@@ -46,10 +51,11 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
     const g=state.game;
     if(!g||g.paused||!g.running||g.isControlLocked(0)||frontline.planning())return;
     if(g.orderMode===mode)return close();
-    if(g.spectator||g.map.future||!troops(g).some(mode==='trench'?canEnter:canDig))return;
+    if(g.spectator||g.map.future||!troops(g).some(['trench','crater'].includes(mode)?canEnter:canDig))return;
     owner=g;chosen=g.selected.join();draft=[];stroke=null;
     frontline.closeTray();clear();
     g.placingBuilding=g.pendingAbility=g.pendingNuclear=false;g.pendingCruise=null;g.orderMode=mode;
+    if(mode==='crater')toast('点亮起的弹坑进入掩护，向坑外移动即可离开');
     if(mode==='repairTrench')toast('点橙色断口，步兵会依次修好相邻壕段');
     if(mode==='trench')toast('点亮起的战壕进入或沿壕移动，向壕外下移动令即可离开');
     sync();refresh();
@@ -63,6 +69,7 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
     close();
   }
   function undo(){draft.pop();sync();}
+  pit.onclick=()=>begin('crater');
   repair.onclick=()=>begin('repairTrench');
   dig.onclick=()=>begin('dig');
   enter.onclick=()=>begin('trench');
@@ -101,7 +108,7 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
       else toast('请点选步兵能抵达的橙色断口',true);
       return true;
     }
-    if(g.orderMode!=='trench')return false;
+    if(g.orderMode!=='trench'&&g.orderMode!=='crater')return false;
     g.command(p.x,p.y);close();
     return true;
   }
@@ -135,6 +142,13 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
       };
       for(const group of [g.fixedSections,g.earthworks])for(const s of group)if(!g.collapsedTrenches.has(s))highlight(...s);
     }
+    if(g.orderMode==='crater'){
+      for(const [x,y,radius] of g.shellCraters){
+        if(!g.hasExploredFor(0,x,y))continue;
+        const ring=Array.from({length:33},(_,i)=>({x:x+Math.cos(i*Math.PI/16)*radius*.78,y:y+Math.sin(i*Math.PI/16)*radius*.78}));
+        line(ring,'#9ce6ff',false,2);
+      }
+    }
     const selected=troops(g);
     if(g.orderMode==='trench'||selected.some(canDig)){
       const marks=[];
@@ -155,6 +169,7 @@ export function trenchUI(state,{toast,refresh,clear,frontline}) {
       const o=u.order;
       if(o?.type==='repairTrench')line([u,...o.points.slice(o.index)],'#ffbf72',true,2);
       if(o?.type==='dig')line(o.points.slice(o.index),'#ffce79',true);
+      if(o?.type==='crater')line([u,o],'#9ce6ff',true,2);
       if(o?.type==='trench')line([u,...o.route],'#93ffda',true,2);
     }
     if(g.orderMode==='dig'&&draft.length){

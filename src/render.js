@@ -1,6 +1,7 @@
+import { syncEarthBursts } from './earth-bursts.js';
 import { baseRoads } from './trench-layout.js';
 import { syncEarthworks } from './trench-render.js';
-import { inTrench } from './trenches.js';
+import { sheltered } from './trenches.js';
 import { hidePhotoMarkers, readPhoto } from './field-photo.js';
 import { updateDaylight } from './daylight.js';
 import { fieldHorizon } from './field-horizon.js';
@@ -1373,6 +1374,7 @@ export class Renderer {
 
   updateEntities(now) {
     syncEarthworks(this);
+    syncEarthBursts(this);
     const ships = [];
     const dt = this.game.paused ? 0 : Math.min(.05, Math.max(0, (now - (this.lastEntityFrame ?? now)) / 1000)); this.lastEntityFrame = now;
     const entities = [...this.game.buildings, ...this.game.units];
@@ -1448,7 +1450,7 @@ export class Renderer {
         const nominal = Math.max(0, ground) + cruise;
         const overRidge = entity.type === 'freightPlane' && this.game.map.snowToSea && !this.game.aircraftGrounded(entity);
         const cruiseHeight = overRidge ? cargoOverRidge(this.game.map,entity.x,entity.y,nominal) : nominal;
-        const trench=!!entry.upperBody && inTrench(this.game,entity);
+        const trench=!!entry.upperBody && sheltered(this.game,entity);
         const animation = unitAnimation(entry, entity, dt, this.game.time,trench);
         if (entry.upperBody && entity.type === 'rifle') {
           const aimTarget = this.game.getEntity(entity.order?.type === 'attack' ? entity.order.targetId : entity.targetId);
@@ -1844,7 +1846,7 @@ export class Renderer {
     const allEffects = [...this.game.effects, ...this.cosmeticEffects];
     const current = new Set(allEffects);
     for (const effect of allEffects) {
-      if (effect.type === 'sound') continue;
+      if (effect.type === 'sound'||effect.type==='earthBurst') continue;
       const source = effect.type === 'sonar' ? this.game.getEntity(effect.sourceId) : null;
       const visible = effect.type==='nuclearBlast'||this.game.isVisibleFor(0, effect.x, effect.y) && (effect.type !== 'sonar' || effect.owner === 0 || source && this.game.canSeeEntity(0, source));
       if (this.effects.has(effect)) this.effects.get(effect).visible = !!visible;

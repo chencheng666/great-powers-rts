@@ -1,3 +1,4 @@
+import { validCraters } from './shell-craters.js';
 import { collapseIds } from './trench-damage.js';
 import { SHELTER_TIME } from './trench-combat.js';
 import { validEarthworks, validTrenchOrder } from './trenches.js';
@@ -108,6 +109,7 @@ export function validateSave(save) {
   }
   const world = map.world || WORLD, ids = new Set();
   if(map.missionOnly&&!s.challenge)invalid();
+  if(s.shellCraters!==undefined&&(map.future||!validCraters(s.shellCraters,world)))invalid();
   if(s.collapsedTrenches!==undefined){
     const ids=s.collapsedTrenches;
     if(map.future||!Array.isArray(ids)||ids.length>8192||new Set(ids).size!==ids.length||
@@ -117,13 +119,13 @@ export function validateSave(save) {
   const point = value => object(value) && finite(value.x) && finite(value.y);
   const checkOrder = order => {
     if (order === null) return;
-    if (!object(order) || !['move', 'attackMove', 'attack', 'capture', 'board', 'rearm', 'restock', 'patrol','infiltrate','defuse','collect','dig','trench','repairTrench'].includes(order.type)) invalid();
+    if (!object(order) || !['move', 'attackMove', 'attack', 'capture', 'board', 'rearm', 'restock', 'patrol','infiltrate','defuse','collect','dig','trench','repairTrench','crater'].includes(order.type)) invalid();
     if (['move', 'attackMove', 'attack', 'capture', 'patrol','infiltrate','defuse','collect'].includes(order.type) && !point(order)) invalid();
     if (order.type === 'patrol' && (!finite(order.originX) || !finite(order.originY) || !finite(order.destinationX) || !finite(order.destinationY) || [order.x, order.originX, order.destinationX].some(x => x < 0 || x > world.width) || [order.y, order.originY, order.destinationY].some(y => y < 0 || y > world.height))) invalid();
     if (['attack', 'capture', 'board','infiltrate','defuse','collect'].includes(order.type) && typeof order.targetId !== 'string' && !Number.isSafeInteger(order.targetId)) invalid();
     if (order.following !== undefined && (order.type !== 'move' || typeof order.following !== 'boolean')) invalid();
     if (order.onSight !== undefined && (!['move', 'attackMove'].includes(order.type) || typeof order.onSight !== 'boolean')) invalid();
-    if (order.takeCover !== undefined && (!['move', 'attackMove'].includes(order.type) || typeof order.takeCover !== 'boolean')) invalid();
+    if (order.takeCover !== undefined && (!['move', 'attackMove','crater'].includes(order.type) || typeof order.takeCover !== 'boolean')) invalid();
     if(order.progress!==undefined&&(!finite(order.progress)||order.progress<0))invalid();
     if (order.homeId !== undefined && (order.type !== 'rearm' || !Number.isSafeInteger(order.homeId) || order.homeId < 1)) invalid();
   };
@@ -166,7 +168,7 @@ export function validateSave(save) {
         for (const key of ['defenseReadyAt','defenseReload']) if (entity[key] !== undefined && (!finite(entity[key]) || entity[key] < 0 || key === 'defenseReload' && entity[key] > 2.4)) invalid();
         if(!validRegiment(entity,map))invalid();
         checkOrder(entity.order); checkOrder(entity.resumeOrder);
-        for(const o of [entity.order,entity.resumeOrder]) if(!validTrenchOrder(o,entity,world)||map.future&&['dig','trench','repairTrench'].includes(o?.type))invalid();
+        for(const o of [entity.order,entity.resumeOrder]) if(!validTrenchOrder(o,entity,world)||map.future&&['dig','trench','repairTrench','crater'].includes(o?.type))invalid();
         if (entity.orderQueue !== undefined) {
           if (!Array.isArray(entity.orderQueue) || entity.orderQueue.length > ORDER_QUEUE_LIMIT) invalid();
           for (const order of entity.orderQueue) {
@@ -296,6 +298,7 @@ export function createSave(game, view = {}, savedAt = Date.now()) {
   if (!game?.running || game.winner !== null) throw new Error('只能保存尚未结束的战局');
   const difficulty = Object.entries(AI_DIFFICULTIES).find(([, value]) => value === game.difficulty)?.[0];
   const save = { format: 'great-powers-rts', version: game.playerCount===6?2:SAVE_VERSION, savedAt, config: { ...(game.skirmishLayout?{skirmishLayout:game.skirmishLayout,strategicEnabled:game.strategicEnabled!==false,sharedArsenal:game.sharedArsenal,scienceArsenal:!!game.map.scienceArsenal}:{}), ...(game.mapId==='caiStrait'?{caiQuayRevision:1}:{}),...(game.commandVersion?{commandVersion:1}:{}),...(game.fuelVersion?{fuelVersion:game.fuelVersion}:{}),...(game.frontlineVersion?{frontlineVersion:game.frontlineVersion}:{}),...(game.sandbox?{sandbox:{...game.sandbox}}:{}),...(game.challenge?{challengeId:game.challenge.id}:{}),...(game.playerCount===6?{playerCount:6}:{}),nuclearEnabled:!!game.nuclearEnabled,battlefieldScale:game.battlefieldScale||1,battleId:game.battleId, mapId: game.mapId, victoryMode: game.victoryMode, difficulty, economyMode: game.economyMode }, state: { ...(game.relay ? { relay: game.relay } : {}), ...(game.campaign?{campaign:game.campaign}:{}),...(game.commandStats?{commandStats:game.commandStats}:{}),...Object.fromEntries(SNAPSHOT_FIELDS.map(key => [key, game[key]])),...(game.challenge?{challenge:game.challenge}:{}),pendingNuclear:!!game.pendingNuclear, logistics: game.logistics,resourceSites:game.resourceSites||[], battleStats: game.battleStats }, view };
+  if(game.shellCraters?.length)save.state.shellCraters=game.shellCraters;
   if(game.collapsedTrenches?.size)save.state.collapsedTrenches=collapseIds(game);
   if (game.earthworks?.length) save.state.earthworks=game.earthworks;
   if (game.convoy) save.state.convoy=game.convoy;

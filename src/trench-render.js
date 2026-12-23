@@ -15,11 +15,12 @@ function createPieces(r,broken,side=0){
 
 export function syncEarthworks(r) {
   const g=r.game;
-  if(!g.fixedSections?.length&&!g.earthworks?.length)return;
+  if(!r.trenchSurface&&!g.fixedSections?.length&&!g.earthworks?.length&&!g.shellCraters?.length)return;
   const surface=r.trenchSurface??=r.track(new TrenchSurface(r));
   if(!surface.sync())return;
   // 站在原地的步兵也要随塌方及清障后变化的地面重新落脚。
   for(const e of r.entities.values()){e.groundX=undefined;e.footing=null;}
+  if(!surface.applied.size)return;
   const walls=r.dugMesh??=createPieces(r,false,1);
   const opposite=r.otherWall??=createPieces(r,false,-1);
   const rubble=r.rubbleMesh??=createPieces(r,true);

@@ -1,3 +1,4 @@
+import { observedCraters } from '../src/shell-craters.js';
 import { collapseIds } from '../src/trench-damage.js';
 import { knownDamage, observedSections } from '../src/trenches.js';
 import { packFog } from '../src/network-protocol.js';
@@ -65,7 +66,7 @@ export function battleView(game, side, memory = new Map(), {spectator=false}={})
   return {
     ...(game.coop?{coop:copy(game.coop)}:{}),
     battleReport: game.running ? null : (() => { const report = battleReport(game); return report ? { ...report, sides: order.map(s=>report.sides[s]),unitLosses:copyLossBreakdown(report.unitLosses,order), events: report.events.map(e => ({ ...e, owner: owner(e.owner) })) } : null; })(),
-    earthworks,collapsedTrenches,spectator,seatOrder:order,time: game.time, running: game.running, paused: game.paused,
+    shellCraters:observedCraters(game,side),earthworks,collapsedTrenches,spectator,seatOrder:order,time: game.time, running: game.running, paused: game.paused,
     nuclearWarnings:game.nuclearWarnings().map(w=>({...w,owner:owner(w.owner)})),
     winner: typeof game.winner === 'number' ? owner(game.winner) : game.winner,
     players, units: entities.map(entityView), buildings: [...game.ownedBuildings(side).map(entityView), ...[...memory].filter(([id]) => typeof id === 'number').map(([, b]) => copy(b))],

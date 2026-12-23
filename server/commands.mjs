@@ -44,7 +44,7 @@ export function executeCommand(game, side, message) {
     case 'move':
     case 'stop': {
       if (!selected.length || message.action === 'move' && (!point() || message.append !== undefined && typeof message.append !== 'boolean')) return false;
-      const saved = game.selected; game.selected = selected; game.orderMode = ['patrol','trench'].includes(message.mode) ? message.mode : null;
+      const saved = game.selected; game.selected = selected; game.orderMode = ['patrol','trench','crater'].includes(message.mode) ? message.mode : null;
       try { if (message.action === 'stop') game.stopSelected(side); else return game.command(message.x, message.y, message.attackMove === true, side, message.append === true) !== false; }
       finally { game.selected = saved; game.orderMode = null; }
       return true;

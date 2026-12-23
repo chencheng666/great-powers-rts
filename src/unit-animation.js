@@ -1,5 +1,5 @@
 import { peeking, underFire } from './trench-combat.js';
-import { inTrench } from './trenches.js';
+import { inCrater, sheltered } from './trenches.js';
 import { inCover } from './tactical-rules.js';
 import { turnToward } from './projectile-flight.js';
 
@@ -40,20 +40,21 @@ function easePose(value, goal, dt, rate=10) {
   return goal + (value - goal) * Math.exp(-dt * rate);
 }
 
-export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming, trench=inTrench(game,unit)) {
+export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming, trench=sheltered(game,unit)) {
   const guard = unit.combatStance === 'guard', held = unit.combatStance === 'ceasefire';
   const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && inCover(game.map, unit);
   const speed = Math.max(0, Math.min(1, motion.speed));
   const working = ['dig','repairTrench'].includes(unit.order?.type) && unit.order.progress>0;
   const duck = underFire(unit,game.time);
+  const pit=trench && inCrater(game,unit);
   const raised = trench && peeking(unit,game.time);
   const fired = game.time - (unit.lastFireAt ?? -10) < .16;
   const rate = duck ? 24 : raised ? 21 : 12;
   const baseline = cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
   // 远景会放大步兵，随放大比例多屈膝，避免低姿时头盔露出土堤。
   const lower = duck ? .515+.32*Math.max(0,(entry.groundFactor||1)-1.7) : working ? .29+.13*Math.sin(game.time*8) :
-    raised ? .012 : trench ? .245+.045*speed : baseline;
-  const bend = duck ? .88 : working ? .34 : raised ? .075 : .19+.29*speed;
+    raised ? .012 : pit ? .41-.08*speed : trench ? .245+.045*speed : baseline;
+  const bend = duck ? .88 : working ? .34 : raised ? .075 : pit ? .48 : .19+.29*speed;
   motion.trench=easePose(motion.trench,trench||duck?1:0,dt,16);
   motion.fold=easePose(motion.fold,trench||duck?bend:0,dt,rate);
   motion.brace=easePose(motion.brace,duck?1:0,dt,rate);

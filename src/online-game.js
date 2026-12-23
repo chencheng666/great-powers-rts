@@ -34,6 +34,12 @@ export class OnlineGame extends Game {
   }
   apply(payload, initial = false) {
     const pendingBefore=this.pendingBuilding;
+    const pits=payload.view.shellCraters||[],pitKey=pits.join(';');
+    if(this.pitKey!==pitKey){
+      const previous=new Map(this.shellCraters.map(c=>[c.join(),c]));
+      this.shellCraters=pits.map(c=>previous.get(c.join())||c);
+      this.pitKey=pitKey;
+    }
     const sections=payload.view.earthworks;
     const changed=sections && (initial || sections.length!==this.earthworks.length);
     // 服务器按发现顺序追加壕段。保留旧段对象，避免每次施工重建整片地形。

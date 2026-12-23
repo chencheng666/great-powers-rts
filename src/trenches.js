@@ -1,3 +1,4 @@
+import { craterAt, observedCraters } from './shell-craters.js';
 import { adjoining, midpoint, restoreDamage, rubbleAt } from './trench-damage.js';
 import { onPavement, pavedRoutes, trenchLines } from './trench-layout.js';
 import { islandIndex } from './island-map.js';
@@ -281,7 +282,7 @@ export function followTrench(g,u,dt) {
 // 壕内短步不再由地面寻路拉成直线，仍逐步检查建筑、岩壁和单位间距。
 export function stepAlongTrench(g,u,goal,dt,speed) {
   const d=gap(u,goal);
-  if(d>23||!['trench','dig','repairTrench'].includes(u.order?.type)||!canEnter(u))return false;
+  if(d>23||!['trench','dig','repairTrench','crater'].includes(u.order?.type)||!canEnter(u))return false;
   const t=Math.min(1,speed*dt/Math.max(.001,d));
   const q=point(u.x+(goal.x-u.x)*t,u.y+(goal.y-u.y)*t);
   if(!g.canOccupyUnit(u,q))return false;
@@ -299,12 +300,13 @@ export function validEarthworks(list,world,count) {
 }
 
 export function validTrenchOrder(o,u,w) {
-  if(!o || !['dig','trench','repairTrench'].includes(o.type))return true;
+  if(!o || !['dig','trench','repairTrench','crater'].includes(o.type))return true;
   if(o.type==='repairTrench')return canDig(u)&&validPoint(o,w)&&Array.isArray(o.points)&&
     o.points.length>0&&o.points.length<=64&&o.points.every(p=>validPoint(p,w))&&
     Number.isInteger(o.index)&&o.index>=0&&o.index<o.points.length&&
     gap(o,o.points[o.index])<.01&&Number.isFinite(o.progress)&&o.progress>=0&&o.progress<1;
   if(!validPoint(o,w)||!canEnter(u))return false;
+  if(o.type==='crater')return o.takeCover===true;
   if(o.type==='trench')return Array.isArray(o.route)&&o.route.length>0&&o.route.length<=2048&&
     o.route.every((v,i)=>validPoint(v,w)&&(!i||gap(v,o.route[i-1])<=22));
   return canDig(u)&&Array.isArray(o.points)&&o.points.length>=2&&o.points.length<=80&&
@@ -357,4 +359,49 @@ export function updateRepair(g,u,dt){
   if(o.index<o.points.length){Object.assign(o,o.points[o.index]);return;}
   u.order={type:'trench',x:o.x,y:o.y,route:[point(o.x,o.y)]};
   if(!u.owner)g.events.notice?.('战壕修复完成，已恢复掩护和通行');
+}
+
+// 只有内坡以下能掩护步兵。壕壁和坍塌的断口按战壕规则处理。
+export function inCrater(g,u){
+  return !!g.shellCraters?.length&&canEnter(u)&&!(u.deliveryUntil>g.time)&&
+    !!craterAt(g.shellCraters,u.x,u.y)&&!rubbleAt(g,u.x,u.y,9)&&!inTrench(g,u);
+}
+export const sheltered=(g,u)=>inTrench(g,u)||inCrater(g,u);
+
+export function enterCrater(g,units,p,side){
+  if(!g.shellCraters?.length)return false;
+  observedSections(g,side);
+  const pit=craterAt(observedCraters(g,side),p.x,p.y,true);
+  if(!pit)return false;
+  const [x,y,r]=pit;
+  if(!g.hasExploredFor(side,x,y)||rubbleAt(g,x,y,9,knownDamage(g,side)))return false;
+  const candidates=units.filter(u=>canEnter(u)&&u.owner===side&&reachable(g,u,{x,y}))
+    .sort((a,b)=>gap(a,{x,y})-gap(b,{x,y}));
+  if(!candidates.length)return false;
+  const taken=g.units.filter(u=>u.owner===side&&canEnter(u)&&!candidates.includes(u))
+    .map(u=>u.order?.type==='crater'?u.order:u);
+  const count=Math.min(candidates.length,r>=40?4:r>=30?3:r>=25?2:1);
+  const slots=[];
+  if(count>1)for(let i=0;i<count;i++){
+    const angle=2*Math.PI*i/count;
+    slots.push({x:x+Math.cos(angle)*r*.39,y:y+Math.sin(angle)*r*.39});
+  }
+  slots.push({x,y});
+  let assigned=0;
+  for(const slot of slots){
+    const u=candidates[assigned];
+    if(!u||assigned>=count)break;
+    if(taken.some(v=>gap(v,slot)<18)||!g.canOccupyUnit(u,slot))continue;
+    resetOrder(g,u,{type:'crater',...slot,takeCover:true});
+    taken.push(slot);assigned++;
+  }
+  if(!side&&assigned<candidates.length)g.events.notice?.('弹坑空间有限，未分到坑位的步兵保留原指令');
+  return assigned>0;
+}
+
+export function approachCrater(g,u,dt){
+  if(gap(u,u.order)<1.8||u.navigationAttempts>=3&&u.navigationStalled){
+    u.order=null;u.path=[];return;
+  }
+  g.moveUnit(u,u.order,dt,1);
 }
