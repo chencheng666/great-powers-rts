@@ -143,43 +143,32 @@ export function trenchPlacements(lines, ground) {
 }
 
 // 两侧木桩压住护壁，外侧覆土。归一化到一段的长度，全图只增加一个实例批次。
-export function trenchGeometry(snow, field=false) {
-  const parts = [];
-  function part(g,x,y,z,color) {
-    const tint = new THREE.Color(color);
-    const colors = [];
-    g.translate(x,y,z).scale(1/14,1/14,1/14);
-    for(let i=0; i<g.attributes.position.count; i++) {
-      const shade=.61+Math.max(0,g.attributes.position.getY(i))*1.72;
+// 护壁只承担木结构。壕底和土堤由地形网格本身形成，塌方后露出折断的木料。
+export function trenchGeometry(snow, broken=false, side=0) {
+  const parts=[];
+  function part(geo,x,y,z,color,roll=0,yaw=0){
+    geo.rotateZ(roll).rotateY(yaw).translate(x,y,z).scale(1/14,1/14,1/14);
+    if(!geo.index)geo.setIndex(Array.from({length:geo.attributes.position.count},(_,i)=>i));
+    const colors=[],tint=new THREE.Color(color);
+    for(let i=0;i<geo.attributes.position.count;i++){
+      const shade=.86+geo.attributes.position.getY(i)*.64;
       colors.push(tint.r*shade,tint.g*shade,tint.b*shade);
     }
-    g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-    parts.push(g);
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    parts.push(geo);
   }
-  if(field) {
-    part(new THREE.BoxGeometry(17,1.3,19),0,-.1,0,'#3a2a1d');
-    for(const x of [-5,0,5])part(new THREE.BoxGeometry(3.6,.38,9),x,.64,0,'#67503a');
-  }
-  for (const s of [-1,1]) {
-    const bank = new THREE.CylinderGeometry(2.6,5.2,5.2,6,1,false,Math.PI/2);
-    bank.scale(field?2.42:1.85,1,1.09);
-    if(field){
-      // 连续的翻土带压住节段拼缝，木板上缘保持可读。
-      const earth=new THREE.CylinderGeometry(3.5,7.4,3.6,9);
-      earth.scale(1.82,1,.91);
-      part(earth,0,.14,s*10,snow?'#655746':'#573f2c');
-      for(const dx of [-5,1,4]){
-        const clod=new THREE.DodecahedronGeometry(1.5+.45*Math.cos(dx*s),0);
-        clod.rotateY(dx).rotateX(s).scale(1.25,.72,1);
-        clod.setIndex(Array.from({length:clod.attributes.position.count},(_,i)=>i));
-        part(clod,dx,1.06,s*(14+Math.sin(dx)),snow?'#958575':'#875e3c');
-      }
+  if(broken){
+    for(const s of [-1,1]){
+      part(new THREE.BoxGeometry(9,1.1,1.35),s*1.8,1.8,s*2.9,'#67442e',s*.27,s*.65);
+      part(new THREE.BoxGeometry(5.6,1.5,.85),-s*3,1.4,s*5.4,'#917050',-s*.49,.4);
+      for(const x of [-4,1,5])part(new THREE.DodecahedronGeometry(1.4+.35*Math.cos(x*s),0),x,1.15,s*(1.8+Math.cos(x)*2),snow?'#746253':'#805539',x,s);
     }
-    part(bank,s*.67,1,s*10,snow?'#9a9487':'#836948');
-    for (let j=0;j<3;j++) part(new THREE.BoxGeometry(14,1.48,1.12),0,.38+j*1.53,s*6.5,j===2?'#998468':'#66533d');
-    for (const dx of [-5,3]) part(new THREE.BoxGeometry(1.35,5.9,1.47),dx,1.96,s*5.5,'#584836');
+  }else for(const s of side?[side]:[-1,1]){
+    for(let j=0;j<4;j++)part(new THREE.BoxGeometry(13.94,1.76,.6),0,-5.4+j*1.84,s*5.95,j===3?'#9b7952':j%2?'#76553b':'#866044');
+    for(const x of [-4.9,3.9])part(new THREE.BoxGeometry(1.03,8.45,1.05),x,-2.18,s*5.23,'#5b402e');
+    part(new THREE.BoxGeometry(13.9,.56,1.42),0,1.42,s*6.19,'#ab885f');
   }
-  const result = mergeGeometries(parts);
+  const result=mergeGeometries(parts);
   parts.forEach(p=>p.dispose());
   return result;
 }

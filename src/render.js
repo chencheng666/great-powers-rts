@@ -54,7 +54,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
 import { farmland, paintExcavation, paintFields, paintRoad, shelterbelt } from './field-landscape.js';
-import { paintTrenches, trenchPlacements, trenchGeometry, coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
+import { coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
 import { formaScenery } from './forma-world.js';
 import { onPavement, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
@@ -71,7 +71,7 @@ import { battleElevation, battleAzimuth, groundPan, groundExtents } from './batt
 import { damagePresentation, damagedMaterial, structuralDamage, confirmedShipLoss, sinkingPose } from './damage-presentation.js';
 import { submarinePose, animateLandingCraft, landingCargoLayout, landingDetailPlan } from './naval-presentation.js';
 import { animateFacility, drawRepairBadge } from './facility-motion.js';
-import { animateStride, trenchDepth, sampleFooting, updatePersonnelPosture, unitAnimation, weaponElevation } from './unit-animation.js';
+import { animateStride, sampleFooting, updatePersonnelPosture, unitAnimation, weaponElevation } from './unit-animation.js';
 import { animateStrategicEquipment } from './deterrence-models.js';
 import { isLifeline, FREIGHT_LANES, freightLanePoints } from './maritime-logistics.js';
 import { FREIGHT_TYPES } from './logistics-economy.js';
@@ -195,7 +195,7 @@ export class Renderer {
       texture.colorSpace = THREE.SRGBColorSpace; this.track(texture);
       this[kind + 'Texture'] = texture; this.openVfxReady[kind] = true;
     }, undefined, () => { /* 社区贴图载入失败时继续使用程序粒子。 */ });
-    this.sampleGround = (x, z) => groundContact(this.terrainMesh.geometry, this.bridgeDecks, x, z);
+    this.sampleGround = (x, z) => this.trenchSurface?.heightAt(x,z) ?? groundContact(this.terrainMesh.geometry, this.bridgeDecks, x, z);
     this.createTerrain(); this.createFoundationDecals(); this.createBridges(); this.createEnvironment(); this.createFutureStructures(); this.createSites(); this.createFog(); this.createOverlays();
     this.createTracks(); this.createCombatAtmosphere();
     this.smokeField=new VolumetricSmoke(this.scene,{capacity:this.mobileBudget?140:320});
@@ -337,7 +337,7 @@ export class Renderer {
     paintTheaterGround(ctx,this.game.map,road,image);
     this.trenches = this.game.fixedTrenches;
     paintExcavation(ctx,roadContext,this.trenches,this.game.map.workshop ? this.game.map.barriers : []);
-    if (this.trenches.length) paintTrenches(ctx,roadContext,this.trenches,this.game.map.climate==='cold');
+
     const texture = this.track(new THREE.CanvasTexture(canvas)); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = Math.min(8, this.webgl.capabilities.getMaxAnisotropy());
     const geometry = this.track(new THREE.PlaneGeometry(this.world.width, this.world.height, Math.min(this.mobileBudget?224:384,Math.ceil(this.world.width/(this.mobileBudget?30:20))), Math.min(this.mobileBudget?160:256,Math.ceil(this.world.height/(this.mobileBudget?30:20))))); geometry.rotateX(-Math.PI / 2); geometry.translate(this.world.width / 2, 0, this.world.height / 2);
     const positions = geometry.attributes.position;
@@ -359,6 +359,7 @@ export class Renderer {
       groundColors.push(tint.r, tint.g, tint.b);
     }
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(groundColors, 3));
+    geometry.setAttribute('soilCut',new THREE.BufferAttribute(new Float32Array(positions.count*2),2));
     const radarWidth = 384, radarHeight = Math.max(1, Math.round(radarWidth * this.world.height / this.world.width));
     this.minimapTerrain = makeCanvas(radarWidth, radarHeight);
     const radarPaint = this.minimapTerrain.getContext('2d');
@@ -546,6 +547,8 @@ export class Renderer {
   }
 
   elevation(x, z) {
+    const cut=this.trenchSurface?.heightAt(x,z);
+    if(cut!==undefined)return cut+.15;
     if (this.terrainMesh && this.gradedSite?.(x, z)) return this.sampleGround(x, z) + 1;
     if(this.game.map.snowToSea)return snowElevation(this.game.map,x,z);
     if (!this.game.map.bridges.length) return terrainHeight(this.game, x, z) + 1;
@@ -652,7 +655,6 @@ export class Renderer {
     const ground = this.sampleGround;
     const points = mapSceneryPoints(this.game, ground, this.pavedRoutes);
     points.push(...coverPlacements(this.game, ground, points, this.pavedRoutes));
-    points.push(...trenchPlacements(this.trenches, ground));
     const dummy = new THREE.Object3D();
     const groups = new Map();
     for (const point of points) {
@@ -661,7 +663,7 @@ export class Renderer {
     }
     for (const [name, transforms] of groups) {
       const data = SCENERY_MESHES[name];
-      const authored = name === 'trench' ? trenchGeometry(this.game.map.climate==='cold') : name === 'sandbags' ? sandbagGeometry() : formaScenery(name);
+      const authored = name === 'sandbags' ? sandbagGeometry() : formaScenery(name);
       const geometry = this.track(authored || new THREE.BufferGeometry());
       if (!authored) {
         geometry.setAttribute('position',new THREE.Float32BufferAttribute(data.vertices,3));
@@ -1075,7 +1077,7 @@ export class Renderer {
     this.setPointerRay(x, y);
     const ray = this.raycaster.ray;
     if (!flat) {
-      const hit = intersectBattlefieldSurface(ray, (px, py) => Math.max(this.elevation(px, py), 0), this.world);
+      const hit = intersectBattlefieldSurface(ray, (px, py) => this.trenchSurface?.heightAt(px,py) ?? Math.max(this.elevation(px, py), 0), this.world);
       if (hit) return hit;
     }
     const point = ray.intersectPlane(this.groundPlane, new THREE.Vector3());
@@ -1601,8 +1603,7 @@ export class Renderer {
         const size=infantry?16:28;
         entry.deliveryCanopy.scale.setScalar(size);entry.deliveryCanopy.position.set(entity.x,height+size*1.35,entity.y);entry.deliveryCanopy.visible=visible;
       }else if(entry.deliveryCanopy){this.scene.remove(entry.deliveryCanopy);entry.deliveryCanopy=null;}
-      const depth=entry.upperBody?trenchDepth(entry):0;
-      entry.model.position.set(entity.x, height-depth, entity.y);
+      entry.model.position.set(entity.x, height, entity.y);
       if (entry.airShadow) {
         const rotor = UNITS[entity.type].tags.includes('rotorcraft') || entry.model.userData.tandemRotors;
         const opacity = aircraftShadowOpacity(height - ground, rotor);

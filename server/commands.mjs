@@ -1,4 +1,4 @@
-import { startDig } from '../src/trenches.js';
+import { startDig, startRepair } from '../src/trenches.js';
 import { BUILDINGS, UNITS } from '../src/data.js';
 export function executeCommand(game, side, message) {
   const type = message.unitType;
@@ -24,11 +24,13 @@ export function executeCommand(game, side, message) {
     case 'auto-supply': return entity?.kind === 'unit' && game.toggleAutoSupply(entity);
     case 'auto-drone': return entity?.kind === 'unit' && game.toggleAutoDrone(entity);
     case 'counter-intel': return entity?.kind === 'unit' && game.toggleCounterIntel(entity);
+    case 'repair-trench':
     case 'dig':
     case 'combat-stance':
     case 'clear-waypoints': {
       const saved = game.selected; game.selected = selected;
       try {
+        if(message.action==='repair-trench')return point()&&startRepair(game,message,side);
         if(message.action==='dig')return startDig(game,message.points,side);
         return message.action === 'combat-stance' ? game.setCombatStance(message.stance,side) : game.clearQueuedOrders(side); }
       finally { game.selected = saved; }

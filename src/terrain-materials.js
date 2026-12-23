@@ -198,8 +198,8 @@ export function finishLandscape(material,{game,roadMask}){
   if(game.map.snowToSea)uniforms.geoBiome={value:coast.biome};
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader='varying vec3 vGeoWorld;varying vec3 vGeoNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvGeoWorld=(modelMatrix*vec4(position,1.0)).xyz;vGeoNormal=normalize(mat3(modelMatrix)*normal);');
-    shader.fragmentShader=`varying vec3 vGeoWorld;varying vec3 vGeoNormal;
+    shader.vertexShader='attribute vec2 soilCut;varying vec2 vSoilCut;varying vec3 vGeoWorld;varying vec3 vGeoNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvSoilCut=soilCut;vGeoWorld=(modelMatrix*vec4(position,1.0)).xyz;vGeoNormal=normalize(mat3(modelMatrix)*normal);');
+    shader.fragmentShader=`varying vec2 vSoilCut;varying vec3 vGeoWorld;varying vec3 vGeoNormal;
 uniform highp sampler2DArray geoAlbedo;uniform highp sampler2DArray geoSurface;uniform sampler2D geoCoast;uniform sampler2D geoRoad;uniform vec2 geoSize;
 ${game.map.snowToSea?'uniform sampler2D geoBiome;':''}
 ${landscapeWeatherGLSL}
@@ -295,6 +295,9 @@ geoColor*=geoMacro*(1.0-geoWet*.29);
 geoColor=mix(geoColor,vec3(.105,.189,.168),geoPuddle*.72);
 vec3 geoPaving=diffuseColor.rgb*(1.+.64*geoRelief+.43*(geoGrain.a-.5)+.36*(geoEarth.g-.2));
 diffuseColor.rgb=mix(geoColor,geoPaving,geoKeep)*mix(vec3(1.035,1.03,1.015),vec3(.80,.85,.94),cloudShade(vGeoWorld.xz));
+// 新翻出的土层显露暗色底土与颗粒，保留天气、法线和动态光照。
+vec3 freshSoil=vec3(.21,.122,.065)*vSoilCut.y*(.62+.58*geoGrain.a+.31*geoEarth.g);
+diffuseColor.rgb=mix(diffuseColor.rgb,freshSoil*(1.-frontWet*.25),clamp(vSoilCut.x,0.,1.));
 diffuseColor.rgb*=mix(vec3(1.0),geoSkyTint,.16)*(1.-geoKeep*frontWet*.18);
 `)
     .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>

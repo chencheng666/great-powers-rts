@@ -1,3 +1,4 @@
+import { adjoining, midpoint, restoreDamage, rubbleAt } from './trench-damage.js';
 import { onPavement, pavedRoutes, trenchLines } from './trench-layout.js';
 import { islandIndex } from './island-map.js';
 
@@ -13,13 +14,15 @@ const validPoint = (p,w) => p && Number.isFinite(p.x) && Number.isFinite(p.y) &&
   p.x>=0 && p.y>=0 && p.x<=w.width && p.y<=w.height;
 const fields = new WeakMap();
 
-export function initTrenches(g, sections=[]) {
+export function initTrenches(g, sections=[], damage=[]) {
   g.earthworks=sections;
   const roads=pavedRoutes(g);
   // 原有阵地随地图固定，不随新建筑、已采空的资源和侦察进度漂移。
   const layout={map:g.map,world:g.world,buildings:[],ore:[],oil:g.map.oil,beacons:g.map.beacons,
     resourceSites:g.map.resources,isGroundBlocked:(...args)=>g.isGroundBlocked(...args)};
   g.fixedTrenches=trenchLines(layout,roads);
+  g.fixedSections=g.fixedTrenches.flatMap(line=>line.slice(1).map((p,i)=>[...line[i],...p]));
+  restoreDamage(g,damage);
   fields.set(g,{roads,count:-1,views:new Map()});
 }
 
@@ -36,7 +39,23 @@ export function observedSections(g,side) {
       view.seen.add(i);view.sections.push(s);
     }
   }
+  // 视野外的预设战壕和敌方战壕维持上一次观察到的状态。
+  const previous=view.damage||new Set();
+  let next=previous;
+  const refresh=s=>{
+    if(s[4]!==side && !(g.isVisibleFor(side,s[0],s[1])&&g.isVisibleFor(side,s[2],s[3])))return;
+    if(previous.has(s)===g.collapsedTrenches.has(s))return;
+    if(next===previous)next=new Set(previous);
+    if(previous.has(s))next.delete(s);else next.add(s);
+  };
+  for(const s of previous)if(!g.collapsedTrenches.has(s))refresh(s);
+  for(const s of g.collapsedTrenches)if(!previous.has(s))refresh(s);
+  view.damage=next;
   return view.sections;
+}
+
+export function knownDamage(g,side) {
+  return fields.get(g)?.views.get(side)?.damage||g.collapsedTrenches;
 }
 
 function network(g,side) {
@@ -44,7 +63,9 @@ function network(g,side) {
   if(!field)return null;
   const f=side===undefined?field:field.views.get(side)||field;
   const sections=f.sections||g.earthworks;
-  if(f.count===sections.length && f.source===sections)return f;
+  const broken=knownDamage(g,side);
+  if(f.count===sections.length && f.source===sections && f.lastDamage===broken)return f;
+  f.lastDamage=broken;
   f.count=sections.length; f.source=sections;
   const nodes=f.nodes=new Map(), cells=f.cells=new Map();
   function node(x,y) {
@@ -54,7 +75,7 @@ function network(g,side) {
     nodes.set(id,p);
     const cx=Math.floor(x/32), cy=Math.floor(y/32);
     for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++) {
-      for(const q of cells.get(i+j*65536)||[]) if(gap(p,q)<=11) {
+      for(const q of cells.get(i+j*65536)||[]) if(gap(p,q)<=11 && !rubbleAt(g,(p.x+q.x)/2,(p.y+q.y)/2,2,broken)) {
         p.links.add(q);q.links.add(p);
       }
     }
@@ -64,8 +85,9 @@ function network(g,side) {
     return p;
   }
   function link(a,b){a.links.add(b);b.links.add(a);}
-  for(const line of g.fixedTrenches)for(let i=1;i<line.length;i++)link(node(...line[i-1]),node(...line[i]));
-  for(const [x,y,u,v] of sections)link(node(x,y),node(u,v));
+  for(const group of [g.fixedSections,sections])for(const s of group){
+    if(!broken.has(s))link(node(s[0],s[1]),node(s[2],s[3]));
+  }
   return f;
 }
 
@@ -84,7 +106,7 @@ function nearest(g,p,radius,side) {
 }
 
 export function inTrench(g,u) {
-  if(!canEnter(u)||u.deliveryUntil>g.time)return false;
+  if(!canEnter(u)||u.deliveryUntil>g.time||rubbleAt(g,u.x,u.y,4))return false;
   const n=nearest(g,u,15);
   if(!n)return false;
   for(const b of n.links) {
@@ -96,6 +118,7 @@ export function inTrench(g,u) {
 }
 
 export function trenchOverlaps(g,x,y,radius) {
+  if(rubbleAt(g,x,y,radius+14))return true;
   for(const p of network(g)?.nodes.values()||[]) if((p.x-x)**2+(p.y-y)**2<(radius+14)**2)return true;
   return false;
 }
@@ -132,6 +155,7 @@ export function digPlan(g, vertices, side=0) {
       const p=i===n?b:point(a.x+(b.x-a.x)*i/n,a.y+(b.y-a.y)*i/n);
       const prev=points.at(-1);
       for(const sample of [prev,point((prev.x+p.x)/2,(prev.y+p.y)/2),p]){
+        if(rubbleAt(g,sample.x,sample.y,6,knownDamage(g,side)))return {error:'此处已塌方，请用「修壕」清理'};
         const error=obstacle(g,sample,side);
         if(error)return {error};
       }
@@ -210,31 +234,38 @@ function flood(goal,known) {
 // 在壕中沿连通折线前进。散兵先用原有寻路靠近入口，小队依次分配不同射击位。
 export function enterTrench(g,units,p,side=0) {
   observedSections(g,side);
+  if(rubbleAt(g,p.x,p.y,5,knownDamage(g,side)))return false;
   const target=nearest(g,p,19,side);
   if(!target)return false;
   const eligible=units.filter(u=>canEnter(u)&&u.owner===side&&reachable(g,u,target));
   if(!eligible.length)return false;
   const known=n=>g.hasExploredFor(side,n.x,n.y);
-  const {queue}=flood(target,known);
+  const {queue,route:connected}=flood(target,known);
   const occupied=g.units.filter(u=>!eligible.includes(u)&&u.owner===side&&inTrench(g,u));
   const slots=[];
   for(const n of queue) {
-    if(slots.some(q=>gap(q,n)<22)||occupied.some(u=>gap(u,n)<20))continue;
+    if(rubbleAt(g,n.x,n.y,4,knownDamage(g,side))||slots.some(q=>gap(q,n)<22)||occupied.some(u=>gap(u,n)<20))continue;
     slots.push(n);
     if(slots.length===eligible.length)break;
   }
   if(!slots.length)return false;
   eligible.sort((a,b)=>gap(a,target)-gap(b,target));
+  let assigned=0;
   for(const [i,goal] of slots.entries()){
     const u=eligible[i],{route}=flood(goal,known);
     let start=goal;
     // 壕外直接前往自己的入口，避免全队挤在同一端把守军推离壕沟。
-    if(inTrench(g,u))for(const n of route.keys())if(gap(u,n)<gap(u,start))start=n;
+    if(inTrench(g,u)){
+      start=nearest(g,u,16,side);
+      if(!connected.has(start))continue;
+    }
+    assigned++;
     const path=[];
     for(let n=start;n;n=route.get(n))path.push(point(n.x,n.y));
     resetOrder(g,u,{type:'trench',x:goal.x,y:goal.y,route:path});
   }
-  if(!side&&eligible.length>slots.length)g.events.notice?.('壕内位置不足，未分配到位置的步兵保持原指令');
+  if(!side&&eligible.length>assigned)g.events.notice?.('战壕不连通或位置不足，请先修壕或移到壕外');
+  if(!assigned&&g.orderMode==='trench')return false;
   return true;
 }
 
@@ -250,7 +281,7 @@ export function followTrench(g,u,dt) {
 // 壕内短步不再由地面寻路拉成直线，仍逐步检查建筑、岩壁和单位间距。
 export function stepAlongTrench(g,u,goal,dt,speed) {
   const d=gap(u,goal);
-  if(d>23||!['trench','dig'].includes(u.order?.type)||!canEnter(u))return false;
+  if(d>23||!['trench','dig','repairTrench'].includes(u.order?.type)||!canEnter(u))return false;
   const t=Math.min(1,speed*dt/Math.max(.001,d));
   const q=point(u.x+(goal.x-u.x)*t,u.y+(goal.y-u.y)*t);
   if(!g.canOccupyUnit(u,q))return false;
@@ -268,11 +299,62 @@ export function validEarthworks(list,world,count) {
 }
 
 export function validTrenchOrder(o,u,w) {
-  if(!o || !['dig','trench'].includes(o.type))return true;
+  if(!o || !['dig','trench','repairTrench'].includes(o.type))return true;
+  if(o.type==='repairTrench')return canDig(u)&&validPoint(o,w)&&Array.isArray(o.points)&&
+    o.points.length>0&&o.points.length<=64&&o.points.every(p=>validPoint(p,w))&&
+    Number.isInteger(o.index)&&o.index>=0&&o.index<o.points.length&&
+    gap(o,o.points[o.index])<.01&&Number.isFinite(o.progress)&&o.progress>=0&&o.progress<1;
   if(!validPoint(o,w)||!canEnter(u))return false;
   if(o.type==='trench')return Array.isArray(o.route)&&o.route.length>0&&o.route.length<=2048&&
     o.route.every((v,i)=>validPoint(v,w)&&(!i||gap(v,o.route[i-1])<=22));
   return canDig(u)&&Array.isArray(o.points)&&o.points.length>=2&&o.points.length<=80&&
     Number.isInteger(o.index)&&o.index>=0&&o.index<o.points.length-1&&Number.isFinite(o.progress)&&o.progress>=0&&o.progress<=14.001&&
     o.points.every((p,i)=>validPoint(p,w)&&(!i||gap(p,o.points[i-1])>=6&&gap(p,o.points[i-1])<=14.001));
+}
+
+// 从选中的断口向相邻受损段逐个清理。任务只携带已知的施工点，完成时重新核验地形。
+export function startRepair(g,p,side=0){
+  if(!g.running||g.paused||g.isControlLocked(side)||!validPoint(p,g.world))return false;
+  observedSections(g,side);
+  const visible=new Set([...knownDamage(g,side)].filter(s=>{
+    const q=midpoint(s);
+    return g.hasExploredFor(side,q.x,q.y);
+  }));
+  const first=rubbleAt(g,p.x,p.y,18,visible);
+  if(!first)return false;
+  const a=midpoint(first);
+  const worker=g.selected.map(id=>g.getEntity(id)).filter(u=>canDig(u)&&u.owner===side&&reachable(g,u,a))
+    .sort((u,v)=>digSpeed(v)-digSpeed(u)||gap(u,a)-gap(v,a))[0];
+  if(!worker)return false;
+  const group=[first];
+  visible.delete(first);
+  for(const s of group)for(const next of visible)if(group.length<64&&adjoining(s,next)){
+    group.push(next);visible.delete(next);
+  }
+  resetOrder(g,worker,{type:'repairTrench',...a,points:group.map(midpoint),index:0,progress:0});
+  if(!side)g.commandIssued=true;
+  return true;
+}
+
+export function updateRepair(g,u,dt){
+  const o=u.order;
+  if(gap(u,o)>14){
+    if(u.navigationAttempts>=3&&u.navigationStalled){
+      u.order=null;
+      if(!u.owner)g.events.notice?.('无法抵达断口，已保留完成的修复');
+    }else g.moveUnit(u,o,dt,7);
+    return;
+  }
+  const section=[...g.collapsedTrenches].find(s=>gap(midpoint(s),o)<.01);
+  if(section){
+    u.angle=Math.atan2(o.y-u.y,o.x-u.x);
+    o.progress+=dt*digSpeed(u)/32;
+    if(o.progress<1)return;
+    g.collapsedTrenches=new Set(g.collapsedTrenches);
+    g.collapsedTrenches.delete(section);
+  }
+  o.progress=0;o.index++;
+  if(o.index<o.points.length){Object.assign(o,o.points[o.index]);return;}
+  u.order={type:'trench',x:o.x,y:o.y,route:[point(o.x,o.y)]};
+  if(!u.owner)g.events.notice?.('战壕修复完成，已恢复掩护和通行');
 }

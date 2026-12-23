@@ -5,7 +5,8 @@ import { Game } from '../src/game.js';
 import { startDig, inTrench } from '../src/trenches.js';
 import { peeking, underFire, SHELTER_TIME } from '../src/trench-combat.js';
 import { createPersonnel } from '../src/personnel-models.js';
-import { animateStride, trenchDepth, updatePersonnelPosture } from '../src/unit-animation.js';
+import { excavation } from '../src/trench-surface.js';
+import { animateStride, updatePersonnelPosture } from '../src/unit-animation.js';
 import { modelShotOrigin } from '../src/open-assets.js';
 import { battleView } from '../server/battle-view.mjs';
 import { OnlineGame } from '../src/online-game.js';
@@ -31,7 +32,7 @@ test('壕内沿线行进、探身、射击和避炮由髋膝、躯干和枪托�
     updatePersonnelPosture(entry,a,u,g,.05,false);
     animateStride(entry,a,u.id,g.time);
     model.scale.setScalar(entry.scale*entry.groundFactor);
-    model.position.y=-trenchDepth(entry);
+    model.position.y=excavation(0,0,[[-7,0,7,0]],new Set(),entry.groundFactor===1?.57:1)[0];
     model.updateMatrixWorld();
     return {bend:upperBody.rotation.z,knee:model.getObjectByName('knee_left').rotation.z,
       waist:upperBody.position.y,floor:model.position.y,top:new THREE.Box3().setFromObject(model,true).max.y,
@@ -49,7 +50,8 @@ test('壕内沿线行进、探身、射击和避炮由髋膝、躯干和枪托�
     assert.ok(duck.bend<walk.bend && walk.bend<-.4 && fire.bend>-.12);
     assert.ok(fire.waist>walk.waist && walk.waist>duck.waist);
     assert.ok(fire.top>walk.top && walk.top>duck.top);
-    assert.ok(fire.muzzle>4.1 && duck.muzzle<4 && duck.top<4.25);
+    const rim=3.95*(factor===1?.57:1);
+    assert.ok(fire.muzzle>rim && duck.muzzle<rim && duck.top<rim);
     assert.ok(duck.knee<fire.knee);
   }
 });

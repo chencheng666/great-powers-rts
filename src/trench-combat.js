@@ -6,7 +6,7 @@ export const SHOT_HOLD = .26;
 export const SHELTER_TIME = .85;
 export const underFire = (u,time) => u.trenchDuckUntil > time;
 export const peeking = (u,time) => u.type==='rifle' && !underFire(u,time) &&
-  u.combatStance!=='ceasefire' && u.order?.type!=='dig' &&
+  u.combatStance!=='ceasefire' && !['repairTrench','dig'].includes(u.order?.type) &&
   (time-u.trenchAimAt<=RAISE_TIME+.001 || time-u.lastFireAt<SHOT_HOLD);
 
 // 预警只保留短暂低姿。被拦截的弹药不会再触发落地后的压制。

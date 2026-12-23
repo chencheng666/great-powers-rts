@@ -148,7 +148,8 @@ const backgroundPause = new BackgroundPause();
 const fmt = amount => Math.floor(amount).toLocaleString('zh-CN');
 const seconds = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
 function trenchStatus(g,u) {
-  if(underFire(u,g.time)&&inTrench(g,u))return ' · 蹲下避炮';
+  if(underFire(u,g.time))return ' · 蹲下避炮';
+  if(u.order?.type==='repairTrench')return ' · 修壕 '+(u.order.index+1)+'/'+u.order.points.length;
   if(u.order?.type==='dig')return ' · 挖掘中';
   if(!inTrench(g,u))return u.order?.type==='trench'?' · 前往战壕':'';
   if(peeking(u,g.time))return ' · 探身射击';
@@ -1387,7 +1388,7 @@ function beginPatrol() {
   toast('在战场上左键或右键指定巡逻终点；点“停止”结束');
 }
 
-function clearOrderButtons() { for (const id of ['dig-btn','trench-btn','move-btn', 'attack-btn', 'patrol-btn','joint-move-btn']) $(`#${id}`).classList.remove('active'); }
+function clearOrderButtons() { for (const id of ['dig-btn','trench-btn','repair-trench-btn','move-btn', 'attack-btn', 'patrol-btn','joint-move-btn']) $(`#${id}`).classList.remove('active'); }
 
 function setupControls() {
   const canvas = $('#game-canvas');
@@ -1479,7 +1480,7 @@ function setupControls() {
     }
     if (state.panning) { const pan = state.panning; state.panning = null; updatePanControl(); if (panConsumesClick(pan)) return; }
     if (g.paused && !frontline.planning()) return;
-    if(['dig','trench'].includes(g.orderMode)&&trench.up(r.screenToWorld(p.x,p.y),event.button)){state.drag=null;return;}
+    if(['dig','trench','repairTrench'].includes(g.orderMode)&&trench.up(r.screenToWorld(p.x,p.y),event.button)){state.drag=null;return;}
     if (event.button === 2) {
       const world = r.pickPoint(p.x, p.y);
       if (g.pendingAbility) { g.pendingAbility = false;g.pendingNuclear=false;g.pendingCruise=null; toast('已取消技能定位'); }

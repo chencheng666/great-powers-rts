@@ -1,5 +1,6 @@
+import { collapseTrenches, rubbleAt } from './trench-damage.js';
 import { RAISE_TIME, prepareTrenchShot, takeShelter, underFire } from './trench-combat.js';
-import { initTrenches, inTrench, enterTrench, canEnter, updateDig, followTrench, stepAlongTrench, trenchOverlaps } from './trenches.js';
+import { initTrenches, inTrench, enterTrench, canEnter, updateDig, updateRepair, followTrench, stepAlongTrench, trenchOverlaps } from './trenches.js';
 import { updateCooperation } from './cooperative.js';
 import { earnMerit, veteranFactor } from './regiment.js';
 import { beginWeek, checkWeek } from './weekly.js';
@@ -272,7 +273,7 @@ export class Game {
     game.selected = game.selected.filter(id => game.getEntity(id)?.owner === 0 && !game.getEntity(id).embarkedIn);
     nextId = Math.max(nextId, ...[...game.units, ...game.buildings].map(entity => entity.id + 1));
     const retired=migrateRetiredRoster(game);
-    initTrenches(game,copy.state.earthworks);
+    initTrenches(game,copy.state.earthworks,copy.state.collapsedTrenches);
     game.recalculatePower();
     if(retired)game.events.notice?.(`旧战局已适配现代编制：${retired}项；保留单位编号和生命比例，取消的生产返还已付资金。`);
     return game;
@@ -704,6 +705,7 @@ export class Game {
       if (side === 0) this.events.notice?.('蜂群已抵达目标区域');
     } else {
       takeShelter(this,side,x,y,245);
+      collapseTrenches(this,x,y,52);
       for (const target of [...this.enemyUnits(side), ...this.enemyBuildings(side)]) {
         const d = distance(target, { x, y });
         if (d > 245) continue;
@@ -779,7 +781,7 @@ export class Game {
     this.reservedPaths?.clear();
     separateUnits(this.units, dt, (unit, point) => this.canOccupyUnit(unit, point), this.time, (unit, other) =>
       unit.lastMovedAt === this.time && canCrush(unit, other, this) ||
-      unit.owner===other.owner && ['trench','dig'].includes(unit.order?.type) && inTrench(this,other) && inTrench(this,unit));
+      unit.owner===other.owner && ['trench','dig','repairTrench'].includes(unit.order?.type) && inTrench(this,other) && inTrench(this,unit));
     this.unitIndex = null;
     for (const hit of this.pendingHits) this.applyHit(hit);
     this.units = this.units.filter(u => u.hp > 0);
@@ -944,7 +946,7 @@ export class Game {
     const aimStarted=u.trenchAimAt;
     if(aimStarted!==undefined)delete u.trenchAimAt;
     if(u.trenchDuckUntil!==undefined) {
-      if(underFire(u,this.time)&&inTrench(this,u)){
+      if(underFire(u,this.time)&&(inTrench(this,u)||rubbleAt(this,u.x,u.y))){
         u.fireTimer=Math.max(0,u.fireTimer-dt);
         return;
       }
@@ -1004,6 +1006,7 @@ export class Game {
     this.updateDroneAutonomy(u);
     u.fireTimer -= dt * (u.jammedUntil > this.time ? .4 : 1);
     const d = UNITS[u.type];
+    if (u.order?.type==='repairTrench') { updateRepair(this,u,dt);return; }
     if (u.order?.type==='dig') { updateDig(this,u,dt);return; }
     const traversing = u.order?.type==='trench';
     if (traversing && (!d.damage || weaponsHeld(u))) { followTrench(this,u,dt);return; }
@@ -1310,7 +1313,7 @@ export class Game {
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && target.kind === 'building') amount *= 1.15;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && u.type === 'aa' && targetTags.includes('air')) amount *= 0.88;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'middleeast' && u.type === 'tank') amount *= 0.9;
-    return amount * tacticalDamage(this.map, u, target, inTrench(this,target))*doctrineFactor(this,u,'damage')*veteranFactor(this,u);
+    return amount * tacticalDamage(this.map, u, target, inTrench(this,target), !!rubbleAt(this,target.x,target.y))*doctrineFactor(this,u,'damage')*veteranFactor(this,u);
   }
 
   fire(source, target, amount, style) {
@@ -1361,7 +1364,11 @@ export class Game {
   }
 
   applyHit(hit) {
-    if(hit.shell)takeShelter(this,hit.side,hit.shell.x,hit.shell.y,hit.shell.radius);
+    if(hit.shell){
+      const {x,y,radius}=hit.shell;
+      takeShelter(this,hit.side,x,y,radius);
+      if(hit.amount>=12)collapseTrenches(this,x,y,radius*.29);
+    }
     if (hit.target.hp <= 0) return;
     const before=hit.target.hp;
     this.damage(hit.target, hit.amount, hit.side);

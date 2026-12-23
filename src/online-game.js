@@ -1,3 +1,4 @@
+import { restoreDamage } from './trench-damage.js';
 import { initTrenches } from './trenches.js';
 import { Game } from './game.js';
 import { AI_DIFFICULTIES, BUILDINGS, UNITS, WORLD } from './data.js';
@@ -34,7 +35,11 @@ export class OnlineGame extends Game {
   apply(payload, initial = false) {
     const pendingBefore=this.pendingBuilding;
     const sections=payload.view.earthworks;
-    if(sections && (initial || sections.length!==this.earthworks.length)) this.earthworks=sections;
+    const changed=sections && (initial || sections.length!==this.earthworks.length);
+    // 服务器按发现顺序追加壕段。保留旧段对象，避免每次施工重建整片地形。
+    if(changed)this.earthworks=sections.map((s,i)=>initial?s:this.earthworks[i]||s);
+    const broken=payload.view.collapsedTrenches||[],key=broken.join(',');
+    if(changed||this.damageKey!==key){restoreDamage(this,broken);this.damageKey=key;}
     const v=payload.view, before=new Map([...this.units,...this.buildings].map(e=>[e.id,e]));
     const sync=(key, interpolate=false)=>{
       const old=new Map((this[key]||[]).map(e=>[e.id,e]));
