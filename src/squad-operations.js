@@ -1,3 +1,4 @@
+import { inTrench } from './trenches.js';
 import { UNITS } from './data.js';
 import { combatStance } from './combat-stance.js';
 import { islandIndex } from './island-map.js';
@@ -65,7 +66,7 @@ export function moveSlots(game, units, x, y, patrol = false, mode = game.formati
     slots.set(u.id, { ...point, id: u.id, radius: unitRadius(u), adjusted: rawX !== point.x || rawY !== point.y });
   }
   if (patrol || smartCover === false || game.multiplayer || !game.map.cover?.length) return slots;
-  const troops = units.filter(infantry);
+  const troops = units.filter(u=>infantry(u)&&!inTrench(game,u));
   if (!troops.length) return slots;
   if (!game.hasExploredFor(troops[0].owner, x, y)) {
     // 盲区内先按原路线行军，仅在抵近、探明后才准许突击兵修正最后一段。

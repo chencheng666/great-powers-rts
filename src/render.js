@@ -1,3 +1,6 @@
+import { baseRoads } from './trench-layout.js';
+import { syncEarthworks } from './trench-render.js';
+import { inTrench } from './trenches.js';
 import { hidePhotoMarkers, readPhoto } from './field-photo.js';
 import { updateDaylight } from './daylight.js';
 import { fieldHorizon } from './field-horizon.js';
@@ -51,7 +54,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { terrainHeight, REALISM_BUILDINGS } from './visual-detail.js';
 import { intersectBattlefieldSurface } from './battlefield-relief.js';
 import { farmland, paintExcavation, paintFields, paintRoad, shelterbelt } from './field-landscape.js';
-import { trenchLines, paintTrenches, trenchPlacements, trenchGeometry, coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
+import { paintTrenches, trenchPlacements, trenchGeometry, coverPlacements, sandbagGeometry, sandbagMaterial } from './cover-scenery.js';
 import { formaScenery } from './forma-world.js';
 import { onPavement, mapSceneryPoints, SCENERY_MESHES } from './map-scenery.js';
 import { attachCamouflageCanopy } from './feedback-models.js';
@@ -301,18 +304,8 @@ export class Renderer {
       paintRoad(ctx, points, width, this.game.map.climate);
     };
     const cy = this.game.homeY;
-    if (!this.game.map.future && !this.game.map.islands && !this.game.map.roads) road([[-20, cy], [520, cy], [this.world.width - 520, cy], [this.world.width + 20, cy]], 54);
-    if (this.game.mapId === 'ocean') for (const bridge of this.game.map.bridges) {
-      const y = (bridge.y1 + bridge.y2) / 2;
-      road([[410, cy], [850, y], [this.world.width - 850, y], [this.world.width - 410, cy]], 36);
-    } else if (this.game.map.strategic) {
-      for(const y of [1280,2880])road([[410,cy],[1700,y],[this.world.width-1700,y],[this.world.width-410,cy]],36);
-      road([[2440,480],[2440,3680]],28);road([[3960,480],[3960,3680]],28);
-      for(const rect of this.game.map.barriers){ctx.fillStyle='#63695d';ctx.fillRect(rect.x1,rect.y1,rect.x2-rect.x1,rect.y2-rect.y1);}
-    } else if (this.game.mapId === 'frontier') {
-      for (const offset of [-1, 1]) road([[410, cy], [880, cy + offset * 380], [2240, cy + offset * 620], [3600, cy + offset * 380], [4070, cy]], 32);
-      road([[2240, 100], [2240, this.world.height - 100]], 24);
-    }
+    for(const route of baseRoads(this.game)) road(route.points,route.width);
+    if (this.game.map.strategic) for(const rect of this.game.map.barriers){ctx.fillStyle='#63695d';ctx.fillRect(rect.x1,rect.y1,rect.x2-rect.x1,rect.y2-rect.y1);}
     for (const crater of lunarCraters(this.game)) {
       const gradient = ctx.createRadialGradient(crater.x, crater.y, 0, crater.x, crater.y, crater.radius * 1.3);
       gradient.addColorStop(0, 'rgba(26,30,34,.24)'); gradient.addColorStop(.55, 'rgba(37,42,46,.16)');
@@ -342,7 +335,7 @@ export class Renderer {
       ctx.fillStyle = 'rgba(98,99,84,.55)'; ctx.fillRect(rect.x1 - 12, rect.y1, 22, rect.y2 - rect.y1); ctx.fillRect(rect.x2 - 10, rect.y1, 22, rect.y2 - rect.y1);
     }
     paintTheaterGround(ctx,this.game.map,road,image);
-    this.trenches = trenchLines(this.game, this.pavedRoutes);
+    this.trenches = this.game.fixedTrenches;
     paintExcavation(ctx,roadContext,this.trenches,this.game.map.workshop ? this.game.map.barriers : []);
     if (this.trenches.length) paintTrenches(ctx,roadContext,this.trenches,this.game.map.climate==='cold');
     const texture = this.track(new THREE.CanvasTexture(canvas)); texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = Math.min(8, this.webgl.capabilities.getMaxAnisotropy());
@@ -902,6 +895,8 @@ export class Renderer {
     // 场景植被固定不动，只有建筑布局、探索或倒伏的变化需要改实例矩阵。
     const layout = knownBuildings.map(b => [b.id,b.type,b.x,b.y,b.size].join(',')).join('/');
     const changed = this.knownLayout !== layout;
+    const added = this.game.earthworks.slice(this.clearedSections || 0);
+    this.clearedSections=this.game.earthworks.length;
     this.knownLayout = layout;
     for (const layer of this.environment) {
       const { mesh, transforms, foliage, angle } = layer;
@@ -909,6 +904,7 @@ export class Renderer {
       if (!layer.visibility) layer.visibility = new Int8Array(transforms.length).fill(-1);
       transforms.forEach((point, index) => {
         if (!sceneryVisible.has(point)) {
+          if (foliage && added.length) point.cleared ||= added.some(([x,y,u,v])=>(point.x-(x+u)/2)**2+(point.z-(y+v)/2)**2<22**2);
           if (changed) point.cleared ||= sceneryClearance(point, knownBuildings, [], !!foliage, this.world.width);
           point.known = !point.cleared && this.game.hasExploredFor(0, point.x, point.z);
           sceneryVisible.set(point, point.known);
@@ -1374,6 +1370,7 @@ export class Renderer {
   }
 
   updateEntities(now) {
+    syncEarthworks(this);
     const ships = [];
     const dt = this.game.paused ? 0 : Math.min(.05, Math.max(0, (now - (this.lastEntityFrame ?? now)) / 1000)); this.lastEntityFrame = now;
     const entities = [...this.game.buildings, ...this.game.units];
@@ -1603,7 +1600,8 @@ export class Renderer {
         const size=infantry?16:28;
         entry.deliveryCanopy.scale.setScalar(size);entry.deliveryCanopy.position.set(entity.x,height+size*1.35,entity.y);entry.deliveryCanopy.visible=visible;
       }else if(entry.deliveryCanopy){this.scene.remove(entry.deliveryCanopy);entry.deliveryCanopy=null;}
-      entry.model.position.set(entity.x, height, entity.y);
+      const depth=inTrench(this.game,entity)?(this.game.time-entity.lastFireAt<.24?2.8:5.2):0;
+      entry.model.position.set(entity.x, height-depth, entity.y);
       if (entry.airShadow) {
         const rotor = UNITS[entity.type].tags.includes('rotorcraft') || entry.model.userData.tandemRotors;
         const opacity = aircraftShadowOpacity(height - ground, rotor);

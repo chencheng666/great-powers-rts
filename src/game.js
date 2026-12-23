@@ -1,3 +1,4 @@
+import { initTrenches, inTrench, enterTrench, canEnter, updateDig, followTrench, stepAlongTrench, trenchOverlaps } from './trenches.js';
 import { updateCooperation } from './cooperative.js';
 import { earnMerit, veteranFactor } from './regiment.js';
 import { beginWeek, checkWeek } from './weekly.js';
@@ -179,6 +180,7 @@ export class Game {
     if(blueprint)initCustomMission(this,blueprint);
     if(this.convoy?.run)beginWeek(this,options.week);
     if(options.nation===true&&!this.multiplayer&&!this.challenge&&!this.campaign&&!relay)initNation(this);
+    initTrenches(this);
     this.updateFog();
   }
 
@@ -269,6 +271,7 @@ export class Game {
     game.selected = game.selected.filter(id => game.getEntity(id)?.owner === 0 && !game.getEntity(id).embarkedIn);
     nextId = Math.max(nextId, ...[...game.units, ...game.buildings].map(entity => entity.id + 1));
     const retired=migrateRetiredRoster(game);
+    initTrenches(game,copy.state.earthworks);
     game.recalculatePower();
     if(retired)game.events.notice?.(`旧战局已适配现代编制：${retired}项；保留单位编号和生命比例，取消的生产返还已付资金。`);
     return game;
@@ -442,6 +445,7 @@ export class Game {
       const harbor = islandHarbor(this.map,{type,owner:side,x,y});
       if(harbor?.berthCount) ({x,y}=harbor);
     } else if ((this.map.combinedArms && islandDistance(this.map,x,y) < size * .65) || this.map.noBuild.some(rect => intersectsRect(x, y, size * 0.6, rect))) return false;
+    if (trenchOverlaps(this,x,y,size*.58)) return false;
     if (this.ore.some(o => o.amount > 0 && distance(o, { x, y }) < 95)) return false;
     if (this.oil.some(o => distance(o, { x, y }) < 95)) return false;
     if (this.beacons.some(site => distance(site, { x, y }) < 100)) return false;
@@ -609,8 +613,18 @@ export class Game {
     const airbase = !attackMove && !patrol && this.ownedBuildings(side, 'airfield').find(b => distance(b, { x, y }) <= b.size * .65);
     const port = !attackMove && !patrol && this.ownedBuildings(side, 'dock').find(b => distance(b, { x, y }) <= b.size * .65);
     if(side===0)this.commandIssued=true;
+    // 点壕线优先占位，点可见敌人仍是集火。混编时车辆沿用原有移动指令。
+    const forceTrench = this.orderMode === 'trench';
+    const entering = !patrol && !attackMove && (forceTrench || !enemy && !transport && !site && !cache && !bomb) &&
+      enterTrench(this,selectedUnits,{x,y},side);
+    if (forceTrench) {
+      this.orderMode=null;
+      if (!entering && !side) this.events.notice?.('请点已侦察且还有空位的战壕');
+      return entering;
+    }
     const slots = moveSlots(this, selectedUnits, x, y, patrol);
     selectedUnits.forEach(u => {
+      if (entering && canEnter(u)) return;
       this.overrideEscort(u);
       delete u.jointMission; delete u.escort; delete u.coverStopped; u.orderQueue = [];
       const goal = slotGoal(slots.get(u.id));
@@ -761,7 +775,9 @@ export class Game {
     }
     for (const move of this.pendingMoves) if (move.unit.hp > 0) this.moveUnitNow(move.unit, move.goal, move.dt, move.stopDistance);
     this.reservedPaths?.clear();
-    separateUnits(this.units, dt, (unit, point) => this.canOccupyUnit(unit, point), this.time, (unit, other) => unit.lastMovedAt === this.time && canCrush(unit, other, this));
+    separateUnits(this.units, dt, (unit, point) => this.canOccupyUnit(unit, point), this.time, (unit, other) =>
+      unit.lastMovedAt === this.time && canCrush(unit, other, this) ||
+      unit.owner===other.owner && ['trench','dig'].includes(unit.order?.type) && inTrench(this,other) && inTrench(this,unit));
     this.unitIndex = null;
     for (const hit of this.pendingHits) this.applyHit(hit);
     this.units = this.units.filter(u => u.hp > 0);
@@ -976,6 +992,9 @@ export class Game {
     this.updateDroneAutonomy(u);
     u.fireTimer -= dt * (u.jammedUntil > this.time ? .4 : 1);
     const d = UNITS[u.type];
+    if (u.order?.type==='dig') { updateDig(this,u,dt);return; }
+    const traversing = u.order?.type==='trench';
+    if (traversing && (!d.damage || weaponsHeld(u))) { followTrench(this,u,dt);return; }
     if (u.type === 'carrier') { this.updateCarrierAirGroup(u, dt); updateCarrierDefense(this,u,dt); }
     if (d.tags.includes('air') && u.order?.type !== 'rearm') this.serviceAircraft(u, dt);
     if (d.tags.includes('ship') && u.order?.type !== 'rearm') this.serviceShip(u, dt);
@@ -1032,9 +1051,10 @@ export class Game {
       this.cruiseAircraft(u, dt);
       return;
     }
+    const entrenched = inTrench(this,u);
     let target = u.order?.type === 'attack' ? this.getEntity(u.order.targetId) : null;
     if (target && (!this.canSeeEntity(u.owner, target) || !this.canAttack(u, target))) {
-      u.order = { type: 'attackMove', x: u.order.x, y: u.order.y };
+      u.order = entrenched ? null : { type: 'attackMove', x: u.order.x, y: u.order.y };
       target = null;
     }
     if (!target || target.hp <= 0) { if (u.order?.type === 'attack') u.order = null; target = null; }
@@ -1044,7 +1064,7 @@ export class Game {
     // 攻击移动在接近掩体前仍会迎敌，最后一小段才优先抢占分配的位置。
     const takingCover = !!u.order?.takeCover && (u.order.type === 'move' || distance(u, u.order) <= 120);
     const holdingDrone = supportsDroneAutonomy(u) && u.droneRole === 'hold';
-    const guarding = u.order?.convoy || combatStance(u) === 'guard' || !!u.escort || !!u.coverStopped || !!holdCover || takingCover;
+    const guarding = traversing || entrenched && !u.order || u.order?.convoy || combatStance(u) === 'guard' || !!u.escort || !!u.coverStopped || !!holdCover || takingCover;
     const acquisition = guarding ? d.range : u.order?.type !== 'move' && !holdingDrone ? d.tags.includes('artillery') ? Math.max(d.sight, d.range) : d.sight : d.range * 0.85;
     if (!target) target = this.closestEnemy(u, acquisition, u.owner, guarding);
     if (target && coverEnabled && !guarding && !u.order) seekCover(this, u);
@@ -1066,6 +1086,7 @@ export class Game {
           this.requestResupply(u); return;
         }
       }
+      if (traversing) { followTrench(this,u,dt);return; }
       const flightGoal = aircraftAttackGoal(u, target, reach, this.map.future);
       if (flightGoal) { this.moveUnit(u, flightGoal, dt, 0); return; }
       if (u.order?.type === 'move' || takingCover) {
@@ -1075,12 +1096,13 @@ export class Game {
         const angle = Math.atan2(u.y - target.y, u.x - target.x);
         const goal = this.resolveMoveGoal(u, clamp(u.x + Math.cos(angle) * 100, 20, this.world.width - 20), clamp(u.y + Math.sin(angle) * 100, 20, this.world.height - 20));
         this.moveUnit(u, goal, dt, 8); u.deployProgress = 0;
-      } else if (!guarding && (!clear || dist > reach * .96)) this.moveUnit(u, target, dt, clear ? reach * .85 : 8);
+      } else if (!guarding && (!clear || dist > reach * (entrenched ? 1 : .96))) this.moveUnit(u, target, dt, clear ? reach * .85 : 8);
       if (u.order?.type !== 'move' && clear && dist <= reach * .96 && d.tags.includes('jet') && d.damage > 0) {
         const angle = Math.atan2(u.y - target.y, u.x - target.x) + .65;
         this.moveUnit(u, this.resolveMoveGoal(u, target.x + Math.cos(angle) * reach * .7, target.y + Math.sin(angle) * reach * .7), dt, 3);
       }
-    } else if (this.patrolStep(u, dt)) return;
+    } else if (traversing) followTrench(this,u,dt);
+    else if (this.patrolStep(u, dt)) return;
     else if (u.order && ['move', 'attackMove'].includes(u.order.type)) {
       if (distance(u, u.order) > 10) this.moveUnit(u, u.order, dt, 8);
       else { u.order = null; this.cruiseAircraft(u, dt); }
@@ -1272,7 +1294,7 @@ export class Game {
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && target.kind === 'building') amount *= 1.15;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'russia' && u.type === 'aa' && targetTags.includes('air')) amount *= 0.88;
     if ((u.equipmentFaction || this.players[u.owner].faction) === 'middleeast' && u.type === 'tank') amount *= 0.9;
-    return amount * tacticalDamage(this.map, u, target)*doctrineFactor(this,u,'damage')*veteranFactor(this,u);
+    return amount * tacticalDamage(this.map, u, target, inTrench(this,target))*doctrineFactor(this,u,'damage')*veteranFactor(this,u);
   }
 
   fire(source, target, amount, style) {
@@ -1438,6 +1460,7 @@ export class Game {
 
   moveUnitPowered(u, goal, dt, stopDistance = 8) {
     if (distance(u, goal) <= stopDistance) return;
+    if (['dig','trench'].includes(u.order?.type) && stepAlongTrench(this,u,goal,dt,UNITS[u.type].speed*.8)) return;
     if (UNITS[u.type].tags.includes('air')) {
       const landing = u.order?.type === 'rearm' && this.aircraftServiceSites(u).some(b => distance(u, airfieldApron(b)) < 260);
       const speedStep = UNITS[u.type].speed * doctrineFactor(this,u,'speed') * dt * (u.jammedUntil > this.time ? .6 : 1);

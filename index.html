@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#171d1b" />
     <link rel="icon" type="image/png" sizes="32x32" href="/assets/official/official-emblem-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/official/official-emblem-180.png" />
-    <title>大国崛起 6.1.1 | 玩家共创</title>
+    <title>大国崛起 6.2.0 | 战壕攻防</title>
   </head>
   <body>
     <div id="app">
@@ -80,6 +80,10 @@
               <button type="button" data-relay="beacon"></button>
             </div>
           </aside>
+          <section id="dig-panel" class="order-tray" hidden aria-label="挖掘战壕">
+            <header><strong>挖掘战壕</strong><button id="dig-back">撤点</button><button id="dig-cancel">取消</button><button id="dig-start">开挖</button></header>
+            <div id="dig-tip" aria-live="polite"></div>
+          </section>
           <section id="tactical-panel" hidden class="order-tray" aria-label="战术暂停">
             <header><strong>战术暂停</strong><button id="plan-cancel">取消</button><button id="plan-go">执行</button></header>
             <p id="plan-forecast" role="status"></p>
@@ -104,6 +108,8 @@
           <aside id="battle-tutorial" class="battle-tutorial" hidden aria-label="入门教学"><header><strong id="tutorial-count">入门教学</strong><button id="tutorial-toggle" type="button" aria-expanded="true">收起</button></header><ol id="tutorial-steps"></ol></aside><div class="battle-hud bottom-left" id="selection-panel"><span class="hud-label">当前选择</span><strong>未选择单位</strong><span>左键选择 · 框选部队 · 右键下达命令</span></div>
           <p class="touch-battle-hint">单指拖图 · 双指缩放 · 点部队后选指令</p><div class="command-toolbar" id="command-toolbar"><button class="command-btn" id="cancel-order-btn" title="取消当前定位" hidden><i data-lucide="x"></i><span>取消定位</span></button>
             <button class="command-btn" id="move-btn" title="移动部队"><i data-lucide="move-up-right"></i><span>移动</span></button>
+            <button class="command-btn" id="dig-btn" hidden title="拖画或逐点挖掘战壕 D"><i data-lucide="shovel"></i><span>挖壕</span></button>
+            <button class="command-btn" id="trench-btn" hidden title="点战壕进入或沿壕移动，点壕外移动离开"><i data-lucide="footprints"></i><span>入壕</span></button>
             <button class="command-btn" id="attack-btn" title="攻击移动 A"><i data-lucide="crosshair"></i><span>攻击</span></button>
             <button class="command-btn" id="formation-btn" aria-expanded="false" aria-controls="formation-panel" title="队形与护卫" hidden><i data-lucide="group"></i><span>队形</span></button>
             <button class="command-btn" id="tactical-btn" aria-pressed="false" aria-controls="tactical-panel" title="战术暂停 G" hidden><i data-lucide="timer"></i><span>战术</span></button>
@@ -134,7 +140,7 @@
         <div class="start-shade"></div>
         <div class="launch-view">
           <header class="launch-header">
-            <div class="launch-version"><img src="/assets/official/official-emblem-180.png" width="38" height="38" alt="" /><strong>玩家共创</strong><span>6.1.1</span></div>
+            <div class="launch-version"><img src="/assets/official/official-emblem-180.png" width="38" height="38" alt="" /><strong>战壕攻防</strong><span>6.2.0</span></div>
             <button type="button" data-open-menu="commander-hub" aria-controls="commander-hub"><i data-lucide="folder-open"></i>档案与存档</button>
             <button type="button" id="player-name-btn" title="修改呼号"><i data-lucide="user-round"></i><span id="player-name">指挥官</span><i data-lucide="pencil"></i></button>
           </header>

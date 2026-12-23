@@ -1,3 +1,5 @@
+import { inTrench } from './trenches.js';
+import { trenchUI } from './trench-ui.js';
 import { coopProgress, COOP_STEPS } from './cooperative.js';
 import { unitTitle } from './regiment.js';
 import { weekStatus } from './weekly.js';
@@ -144,6 +146,12 @@ const $ = selector => document.querySelector(selector);
 const backgroundPause = new BackgroundPause();
 const fmt = amount => Math.floor(amount).toLocaleString('zh-CN');
 const seconds = value => `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
+function trenchStatus(g,u) {
+  if(u.order?.type==='dig')return ' · 挖掘中';
+  if(!inTrench(g,u))return u.order?.type==='trench'?' · 前往战壕':'';
+  if(g.time-u.lastFireAt<.8)return ' · 壕内射击';
+  return u.order?.type==='trench'?' · 沿壕移动':' · 战壕掩护';
+}
 const selectionStatus = entity => {
   const d = UNITS[entity.type];
   if (isLifeline(state.game) && entity.owner===0 && entity.order?.type==='rearm' && d?.tags.includes('ship')) {
@@ -153,7 +161,7 @@ const selectionStatus = entity => {
   if (entity.type === 'counterIntel' && entity.owner === 0) return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)} · ${COUNTER_INTEL_LABELS[state.game.counterIntelState(entity)] || '状态同步中'}`;
   if(entity.type==='nuclearSilo'){const p=state.game.players[entity.owner];return `生命 ${Math.ceil(entity.hp)} / ${entity.maxHp} · ${p.nuclearSpent?'本局已发射':p.nuclearPending?'发射准备中':`准备 ${Math.floor(p.nuclearCharge||0)} / 240 秒`}`;}
   if (entity.kind === 'unit' && isLunarRobot(state.game.map, entity.type)) return `机体 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)} · 电池 ${Math.ceil(entity.battery)}%${entity.order?.type === 'rearm' ? entity.battery <= 0 ? ' · 电池耗尽，等待供电救援' : ' · 返场充电／维修' : ''}${entity.stunUntil > state.game.time ? ' · 瘫痪' : ''}`;
-  return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)}${entity.type === 'harvester' ? ` · 矿石 ${Math.floor(entity.cargo)} / 210` : ''}${d?.ammo ? ` · 弹药 ${entity.ammo} / ${d.ammo}` : ''}${d?.capacity && entity.type!=='carrier' ? ` · 载重 ${state.game.transportLoad(entity)} / ${d.capacity} 格 · ${entity.passengers.length} 单位` : ''}${entity.type === 'supply' ? ` · 库存 ${Math.floor(entity.stock)} / ${d.stock} · ${entity.autoSupply !== false ? '自动保障' : '驻点保障'}` : ''}${supportsDroneAutonomy(entity) ? ` · ${entity.autoDrone ? DRONE_ROLES[entity.droneRole] || '自主值守' : '手动控制'}` : ''}${entity.type === 'carrier' ? ` · ${carrierAirGroupLabel(state.game, entity)} · 自卫弹 ${entity.defenseAmmo ?? 12} / 12` : ''}${entity.type === 'laser' ? ` · 热量 ${Math.ceil(entity.heat)}%${entity.overheated ? ' 冷却中' : ''}` : ''}${entity.type === 'rocket' ? ` · 展开 ${entity.deployProgress.toFixed(1)} / 2 秒` : ''}${entity.type === 'submarine' ? state.game.submarineSurfaced(entity) ? entity.fuelServiceId?' · 补给浮航':' · 港口浮航' : entity.exposedUntil > state.game.time ? ' · 暴露' : ' · 潜航' : ''}${entity.jammedUntil > state.game.time ? ' · 受干扰' : ''}${entity.order?.type === 'rearm' || entity.order?.type === 'restock' ? (state.game.mapId === 'caiStrait' && d?.tags.includes('ship') ? Number.isInteger(entity.order.berthSlot) ? ' · 返港泊位 '+String(entity.order.berthSlot+1).padStart(2,'0') : ' · 等待分配泊位' : ' · 返场补给') : ''}${entity.escort?' · 正在护卫领队':''}${entity.jointMission?` · 联合任务：${entity.fuelReturn?'整补后归队':entity.jointMission.stage==='assemble'?'集结中':'分段推进'}`:''}`;
+  return `生命 ${Math.ceil(entity.hp)} / ${Math.ceil(entity.maxHp)}${entity.type === 'harvester' ? ` · 矿石 ${Math.floor(entity.cargo)} / 210` : ''}${d?.ammo ? ` · 弹药 ${entity.ammo} / ${d.ammo}` : ''}${d?.capacity && entity.type!=='carrier' ? ` · 载重 ${state.game.transportLoad(entity)} / ${d.capacity} 格 · ${entity.passengers.length} 单位` : ''}${entity.type === 'supply' ? ` · 库存 ${Math.floor(entity.stock)} / ${d.stock} · ${entity.autoSupply !== false ? '自动保障' : '驻点保障'}` : ''}${supportsDroneAutonomy(entity) ? ` · ${entity.autoDrone ? DRONE_ROLES[entity.droneRole] || '自主值守' : '手动控制'}` : ''}${entity.type === 'carrier' ? ` · ${carrierAirGroupLabel(state.game, entity)} · 自卫弹 ${entity.defenseAmmo ?? 12} / 12` : ''}${entity.type === 'laser' ? ` · 热量 ${Math.ceil(entity.heat)}%${entity.overheated ? ' 冷却中' : ''}` : ''}${entity.type === 'rocket' ? ` · 展开 ${entity.deployProgress.toFixed(1)} / 2 秒` : ''}${entity.type === 'submarine' ? state.game.submarineSurfaced(entity) ? entity.fuelServiceId?' · 补给浮航':' · 港口浮航' : entity.exposedUntil > state.game.time ? ' · 暴露' : ' · 潜航' : ''}${entity.jammedUntil > state.game.time ? ' · 受干扰' : ''}${entity.order?.type === 'rearm' || entity.order?.type === 'restock' ? (state.game.mapId === 'caiStrait' && d?.tags.includes('ship') ? Number.isInteger(entity.order.berthSlot) ? ' · 返港泊位 '+String(entity.order.berthSlot+1).padStart(2,'0') : ' · 等待分配泊位' : ' · 返场补给') : ''}${entity.escort?' · 正在护卫领队':''}${entity.jointMission?` · 联合任务：${entity.fuelReturn?'整补后归队':entity.jointMission.stage==='assemble'?'集结中':'分段推进'}`:''}${trenchStatus(state.game,entity)}`;
 };
 const icon = name => `<i data-lucide="${name}"></i>`;
 const refreshIcons = () => createIcons({ icons });
@@ -544,6 +552,7 @@ function advanceFrame(now, token) {
   gameAudio.syncNuclearWarnings(state.game.running ? state.game.nuclearWarnings() : []);
   state.renderer.render(now);
   frontline.draw(now);
+  trench.draw();
   gameAudio.syncBattle(state.game, state.renderer, dt);
   updateBuildingInspector(now);
   $('#zoom-level').textContent = `${Math.round(state.renderer.camera.zoom * 100)}%`;
@@ -618,6 +627,7 @@ const frontline = frontlineUI(state,{
   stage:event=>playerTelemetry.stage(event,state.game.mapId,playerTelemetry.attempt,state.game)
 });
 
+const trench=trenchUI(state,{toast,clear:clearOrderButtons,refresh:()=>updateUI(true),frontline});
 const operations = operationsUI(state,{start:startOperation,restore:startGame,online:()=>onlineClient.open('coop'),toast,refresh:()=>{updateUI(true);updateSelection();},planning:frontline.planning,candidateMode});
 
 const updateRelay = relayPanel($('#relay-panel'), state, updateFieldPanel);
@@ -629,6 +639,7 @@ function updateUI(force = false) {
   const p = g.players[0];
   $('#joint-move-btn').hidden=!commandEnabled(g);
   frontline.sync();
+  trench.sync();
   operations.sync(g);
   updateRelay(g);
   updateBattleTutorial(g);
@@ -885,7 +896,7 @@ function updateSelection() {
     const actions = e.kind === 'building' ? `<div class="selection-actions"><button type="button" data-action="repair" class="${e.repairing ? 'active' : ''}" title="${e.hp >= e.maxHp && !e.repairing ? '建筑完好' : e.repairing ? '停止维修' : '维修建筑'}" ${e.hp >= e.maxHp && !e.repairing ? 'disabled' : ''}>${icon('wrench')}</button>${e.type === 'hq' ? '' : `<button type="button" data-action="sell" title="出售建筑，返还一半造价" aria-label="出售建筑">${icon('coins')}<span>出售</span></button>`}</div>` : e.type === 'apc' ? `<div class="selection-actions"><button type="button" data-action="unload" title="乘员下车" aria-label="乘员下车">${icon('log-out')}</button></div>` : '';
     const robot = e.kind === 'unit' && isLunarRobot(g.map, e.type);
     const unitActions = e.kind === 'unit' && e.owner === 0 && !UNITS[e.type].tags.includes('logistics') ? `<div class="selection-actions">${UNITS[e.type].capacity ? `<button type="button" data-action="unload" title="卸载部队" aria-label="卸载部队">${icon('log-out')}</button>` : ''}${robot || fuelProfile(g,e) || UNITS[e.type].ammo || UNITS[e.type].tags.some(t => ['air', 'ship'].includes(t)) ? `<button type="button" data-action="resupply" title="${robot ? '返回充电维修' : '返回基地维修补给'}" aria-label="${robot ? '返回充电维修' : '返回基地维修补给'}">${icon(robot ? 'battery-charging' : 'fuel')}</button>` : ''}${e.type === 'supply' ? `<button type="button" data-action="auto-supply" class="${e.autoSupply !== false ? 'active' : ''}" aria-pressed="${e.autoSupply !== false}" title="自动寻找保障目标" aria-label="自动寻找保障目标">${icon('scan-search')}</button>` : ''}</div>` : '';
-    panel.innerHTML = `<span class="hud-label">${unitTitle(g,e)||'当前选择'}${profile ? ` · ${profile.category}` : ''}</span><strong>${name}</strong><span class="selection-health">${selectionStatus(e)}</span>${profile ? `<span class="equipment-detail" title="${profile.description}">${profile.description}${inCover(g.map, e) ? ' · 掩体内' : ''}</span>` : ''}${e.kind === 'building' ? actions : unitActions}`;
+    panel.innerHTML = `<span class="hud-label">${unitTitle(g,e)||'当前选择'}${profile ? ` · ${profile.category}` : ''}</span><strong>${name}</strong><span class="selection-health">${selectionStatus(e)}</span>${profile ? `<span class="equipment-detail" title="${profile.description}">${profile.description}${inCover(g.map, e) && !inTrench(g,e) ? ' · 掩体内' : ''}</span>` : ''}${e.kind === 'building' ? actions : unitActions}`;
     if(fuelProfile(g,e)){
       const ammo=UNITS[e.type].ammo;
       panel.insertAdjacentHTML('beforeend',`<div class="fuel-readout"><div><span>动力 <b>${Math.ceil(e.fuel)}%</b></span><progress aria-label="动力余量" max="100" value="${e.fuel}"></progress></div><div><span>弹药 <b>${ammo?`${e.ammo}/${ammo}`:'无武装'}</b></span>${ammo?`<progress aria-label="弹药余量" max="${ammo}" value="${e.ammo}"></progress>`:''}</div><small>${fuelStatus(g,e)||'动力与弹药独立消耗'}${FUEL_SUPPORT[e.type]?` · 供油库存 ${Math.floor(e.fuelStock)}/${FUEL_SUPPORT[e.type].stock}${e.type==='supplyShip'?` · 弹药库存 ${Math.floor(e.ammoStock)}/90`:''}`:''}</small></div>`);
@@ -1110,6 +1121,8 @@ function showHelp() {
   showModal('操作说明', `<p>${mission ? mission.briefing+missionRules : VICTORY_MODES[state.game?.victoryMode || 'quick'].description+'即可获胜。常规地图依靠运输机和集装箱船交付物资，子午月表保留自动采矿；工程师可占领油井。'}补给车自动维护陆军，舰艇和潜艇按 R 返港维修补弹。先选中一名单位，按 T 或点「同型」可选中全图同型号我方单位。兼容舰载机右键本方航母着舰，选中航母按 U 起飞。运输单位按 U 卸载，潜艇需要声呐探测。</p>
     <div class="keyline"><span>选择 / 框选部队</span><kbd>左键 / 拖动</kbd></div>
     <div class="keyline"><span>移动 / 攻击目标</span><kbd>右键 / 触屏选中后点空地</kbd></div>
+    <div class="keyline"><span>画战壕 / 开挖</span><kbd>D / Enter</kbd></div>
+    <div class="keyline"><span>右键点壕进入或沿壕移动</span><kbd>壕外离开</kbd></div>
     <div class="keyline"><span>攻击移动 / 巡逻 / 停止</span><kbd>A / P / S</kbd></div>
     <div class="keyline"><span>返场整备 / 卸载或起飞</span><kbd>R / U</kbd></div>
     <div class="keyline"><span>单机战术暂停 / 执行路线</span><kbd>G</kbd></div>
@@ -1371,7 +1384,7 @@ function beginPatrol() {
   toast('在战场上左键或右键指定巡逻终点；点“停止”结束');
 }
 
-function clearOrderButtons() { for (const id of ['move-btn', 'attack-btn', 'patrol-btn','joint-move-btn']) $(`#${id}`).classList.remove('active'); }
+function clearOrderButtons() { for (const id of ['dig-btn','trench-btn','move-btn', 'attack-btn', 'patrol-btn','joint-move-btn']) $(`#${id}`).classList.remove('active'); }
 
 function setupControls() {
   const canvas = $('#game-canvas');
@@ -1403,18 +1416,20 @@ function setupControls() {
       state.touchLast = p;
       state.touchStart = p;
       if (state.touchPoints.size > 1) {
-        state.touchPinching = true; state.drag = null; r.dragBox = null;
+        trench.cancelStroke();state.touchPinching = true; state.drag = null; r.dragBox = null;
         const [a, b] = [...state.touchPoints.values()]; state.pinchDistance = Math.hypot(a.x - b.x, a.y - b.y); state.touchLast = {x:(a.x+b.x)/2,y:(a.y+b.y)/2};
         return;
       }
     }
     if (event.pointerType !== 'touch' && shouldPanMap({button:event.button,alt:event.altKey,shift:event.shiftKey,panMode:state.cameraPanMode,targeting:!!(g.placingBuilding||g.pendingAbility||g.orderMode)})) { state.panning = { ...p, start: p, button: event.button, alt: event.altKey, moved: false }; updatePanControl(); return; }
     if (g.paused && !frontline.planning()) return;
+    if(event.button===0 && trench.down(r.screenToWorld(p.x,p.y)))return;
     if (event.button === 0) { state.drag = { start: p, end: p, moved: false, additive: event.shiftKey }; }
   });
   canvas.addEventListener('pointermove', event => {
     const g = state.game, r = state.renderer; if (!g || !r) return;
     const p = canvasPoint(event); r.pointer = r.screenToWorld(p.x, p.y);
+    if(!state.touchPinching)trench.move(r.pointer);
     state.edgeScroll.move(event, p);
     const hoveredId = state.edgeScroll.moving ? null : r.pickEntity(p.x, p.y)?.id ?? null;
     if (hoveredId !== r.hoveredId) {
@@ -1461,6 +1476,7 @@ function setupControls() {
     }
     if (state.panning) { const pan = state.panning; state.panning = null; updatePanControl(); if (panConsumesClick(pan)) return; }
     if (g.paused && !frontline.planning()) return;
+    if(['dig','trench'].includes(g.orderMode)&&trench.up(r.screenToWorld(p.x,p.y),event.button)){state.drag=null;return;}
     if (event.button === 2) {
       const world = r.pickPoint(p.x, p.y);
       if (g.pendingAbility) { g.pendingAbility = false;g.pendingNuclear=false;g.pendingCruise=null; toast('已取消技能定位'); }
@@ -1506,7 +1522,7 @@ function setupControls() {
     state.lastSelectionClick = null;
     event.preventDefault();
   });
-  const cancelGesture = () => { state.edgeScroll.reset(); state.drag = state.panning = state.touchStart = state.touchLast = null; state.touchPoints.clear(); state.touchPan = state.touchPinching = false; state.pinchDistance = 0; if(state.renderer)state.renderer.dragBox = null; updatePanControl(); };
+  const cancelGesture = () => { trench.cancelStroke();state.edgeScroll.reset(); state.drag = state.panning = state.touchStart = state.touchLast = null; state.touchPoints.clear(); state.touchPan = state.touchPinching = false; state.pinchDistance = 0; if(state.renderer)state.renderer.dragBox = null; updatePanControl(); };
   canvas.addEventListener('pointercancel', cancelGesture);
   canvas.addEventListener('lostpointercapture', event => { if(state.touchPoints.has(event.pointerId)||state.panning)cancelGesture(); });
   window.addEventListener('blur', cancelGesture);
@@ -1545,6 +1561,7 @@ function setupControls() {
     if (key === 'escape') { if(g.pendingAbility){g.pendingAbility=false;g.pendingNuclear=false;g.pendingCruise=null;updateUI(true);}else if (g.placingBuilding) { g.placingBuilding = false; updateUI(true); } else if (g.orderMode) { g.orderMode = null; clearOrderButtons(); } else if (!$('#modal').classList.contains('hidden')) closeModal(); else if (state.renderer.field) { state.renderer.endField();updateFieldPanel(); } else if (state.cameraPanMode) { state.cameraPanMode = false; updatePanControl(); } else showPause(); return; }
     if (!g.running || (g.paused && !frontline.planning()) || !$('#modal').classList.contains('hidden')) return;
     if(g.isControlLocked(0)&&['a','p','s','u','r'].includes(key))return;
+    if(!event.repeat&&!event.ctrlKey&&!event.metaKey&&trench.key(key)){event.preventDefault();return;}
     if (key >= '1' && key <= '9') {
       if (event.ctrlKey || event.metaKey) { event.preventDefault(); state.groups[key] = [...g.selected]; toast(`编队 ${key} 已保存`); }
       else if (state.groups[key]) { g.selected = state.groups[key].filter(id => g.getEntity(id)?.owner === 0); updateSelection(); const target = g.getEntity(g.selected[0]); if (target && event.shiftKey) state.renderer.centerOn(target.x, target.y); }

@@ -9,10 +9,10 @@ export function inCover(map, unit) {
   return unit.kind === 'unit' && UNITS[unit.type]?.tags.includes('infantry') && (map.cover || []).some(zone => unit.x >= zone.x1 && unit.x <= zone.x2 && unit.y >= zone.y1 && unit.y <= zone.y2);
 }
 
-export function tacticalDamage(map, source, target) {
+export function tacticalDamage(map, source, target, entrenched = false) {
   let factor = 1;
   if (target.kind === 'unit' && UNITS[target.type].tags.includes('armor') && ['tank', 'railgun'].includes(source.type)) factor *= armorFacing(source, target).multiplier;
-  if (inCover(map, target) && !['rocket', 'strike', 'navalStrike', 'bomber', 'loiterer', 'railgun'].includes(source.type)) factor *= .72;
+  if ((entrenched || inCover(map, target)) && !['rocket', 'strike', 'navalStrike', 'bomber', 'loiterer', 'railgun'].includes(source.type)) factor *= entrenched ? .55 : .72;
   return factor;
 }
 

@@ -1,3 +1,4 @@
+import { startDig } from '../src/trenches.js';
 import { BUILDINGS, UNITS } from '../src/data.js';
 export function executeCommand(game, side, message) {
   const type = message.unitType;
@@ -23,10 +24,13 @@ export function executeCommand(game, side, message) {
     case 'auto-supply': return entity?.kind === 'unit' && game.toggleAutoSupply(entity);
     case 'auto-drone': return entity?.kind === 'unit' && game.toggleAutoDrone(entity);
     case 'counter-intel': return entity?.kind === 'unit' && game.toggleCounterIntel(entity);
+    case 'dig':
     case 'combat-stance':
     case 'clear-waypoints': {
       const saved = game.selected; game.selected = selected;
-      try { return message.action === 'combat-stance' ? game.setCombatStance(message.stance,side) : game.clearQueuedOrders(side); }
+      try {
+        if(message.action==='dig')return startDig(game,message.points,side);
+        return message.action === 'combat-stance' ? game.setCombatStance(message.stance,side) : game.clearQueuedOrders(side); }
       finally { game.selected = saved; }
     }
     case 'group-resupply':
@@ -38,7 +42,7 @@ export function executeCommand(game, side, message) {
     case 'move':
     case 'stop': {
       if (!selected.length || message.action === 'move' && (!point() || message.append !== undefined && typeof message.append !== 'boolean')) return false;
-      const saved = game.selected; game.selected = selected; game.orderMode = message.mode === 'patrol' ? 'patrol' : null;
+      const saved = game.selected; game.selected = selected; game.orderMode = ['patrol','trench'].includes(message.mode) ? message.mode : null;
       try { if (message.action === 'stop') game.stopSelected(side); else return game.command(message.x, message.y, message.attackMove === true, side, message.append === true) !== false; }
       finally { game.selected = saved; game.orderMode = null; }
       return true;

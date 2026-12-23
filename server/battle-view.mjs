@@ -1,3 +1,4 @@
+import { observedSections } from '../src/trenches.js';
 import { packFog } from '../src/network-protocol.js';
 import { battleReport } from '../src/battle-report.js';
 import { copyLossBreakdown } from '../src/loss-breakdown.js';
@@ -55,11 +56,13 @@ export function battleView(game, side, memory = new Map(), {spectator=false}={})
       return copy(memory.get(site.id));
     });
   }
+  // 只同步己方已完工段和亲眼看见的敌壕，保留侦察记录，不公开未施工路线。
+  const earthworks=observedSections(game,side).map(([x,y,u,v,s])=>[x,y,u,v,owner(s)]);
   const players=order.map((s,index)=>index===0&&!spectator?{...copy(game.players[s]),side:0,actualSide:s,controlLocked:game.isControlLocked(s)}:{side:index,actualSide:s,faction:game.players[s].faction,eliminated:!!game.players[s].eliminated,controlType:game.players[s].controlType,credits:0,powerIn:0,powerOut:0,controlScore:game.players[s].controlScore,buildQueue:null,readyBuilding:null,abilityCharge:0,abilityCooldown:0,cyberPending:game.players[s].cyberPending?{executeAt:game.players[s].cyberPending.executeAt}:null});
   return {
     ...(game.coop?{coop:copy(game.coop)}:{}),
     battleReport: game.running ? null : (() => { const report = battleReport(game); return report ? { ...report, sides: order.map(s=>report.sides[s]),unitLosses:copyLossBreakdown(report.unitLosses,order), events: report.events.map(e => ({ ...e, owner: owner(e.owner) })) } : null; })(),
-    spectator,seatOrder:order,time: game.time, running: game.running, paused: game.paused,
+    earthworks,spectator,seatOrder:order,time: game.time, running: game.running, paused: game.paused,
     nuclearWarnings:game.nuclearWarnings().map(w=>({...w,owner:owner(w.owner)})),
     winner: typeof game.winner === 'number' ? owner(game.winner) : game.winner,
     players, units: entities.map(entityView), buildings: [...game.ownedBuildings(side).map(entityView), ...[...memory].filter(([id]) => typeof id === 'number').map(([, b]) => copy(b))],

@@ -1,3 +1,4 @@
+import { inTrench } from './trenches.js';
 import { inCover } from './tactical-rules.js';
 import { turnToward } from './projectile-flight.js';
 
@@ -36,13 +37,14 @@ function easePose(value, goal, dt) {
 
 export function updatePersonnelPosture(entry, motion, unit, game, dt, aiming) {
   const guard = unit.combatStance === 'guard', held = unit.combatStance === 'ceasefire';
-  const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && inCover(game.map, unit);
+  const cover = !unit.embarkedIn && !(unit.deliveryUntil > game.time) && (inCover(game.map, unit) || inTrench(game,unit));
   const speed = Math.max(0, Math.min(1, motion.speed));
-  const lower = cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
+  const working = unit.order?.type==='dig' && unit.order.progress>0;
+  const lower = working ? .29 + .13*Math.sin(game.time*8) : cover ? .265 * (1 - speed * .78) : guard ? .09 * (1 - speed) : 0;
   motion.crouch = easePose(motion.crouch, lower, dt);
   if (!entry.weaponPose || unit.type !== 'rifle') return;
   const shouldered = !held && (guard || aiming || cover || unit.escort?.leaderId != null);
-  const pitch = held ? -.54 : shouldered ? 0 : -.24;
+  const pitch = working ? -.76 : held ? -.54 : shouldered ? 0 : -.24;
   const fired = game.time - (unit.lastFireAt ?? -10) < .16;
   motion.carry = easePose(motion.carry, pitch, dt);
   // 快速从行军切入射击时，开火帧的枪口也要对准目标。

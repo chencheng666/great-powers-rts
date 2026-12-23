@@ -90,51 +90,7 @@ export function sandbagMaterial() {
   });
 }
 
-// 只在规则已有的掩体内挖折线壕。按短段裁开道路、桥面和设施的缺口，保留步兵出入口。
-export function trenchLines(game, routes) {
-  const { map } = game;
-  if (map.future || !map.cover?.length) return [];
-  const sites = [...game.buildings, ...game.oil, ...game.beacons, ...game.ore, ...(game.resourceSites || [])];
-  const lines = [];
-  for (const { x1, x2, y1, y2 } of map.cover) {
-    const w = x2-x1, h = y2-y1;
-    if (Math.min(w,h) < 92) continue;
-    const sign = (x1+x2) < game.world.width ? 1 : -1;
-    const xy = (u,v) => [(x1+x2)/2 + sign * (u-.5) * (w-34), y1+17+v*(h-34)];
-    const flip = Math.sin(x1*11 + y1*5) > 0;
-    const bends = w < 160
-      ? (flip ? [[.53,0],[.53,.4],[.24,.62],[.34,1]] : [[.35,0],[.69,.23],[.64,.69],[.45,1]])
-      : [[.48,0],[.48,.19],[.69,.29],[.69,.52],[.38,.65],[.38,.86],[.59,1]];
-    const paths = [bends];
-    if (w >= 160) paths.push([[.69,.52],[.46,.47],[.29,.56],[.04,.56]]);
-    if (w >= 300) paths.push([[.48,.19],[.28,.23],[.18,.12],[0,.12]],[[.38,.86],[.61,.82],[.78,.9],[1,.9]]);
-    for (const path of paths) {
-      let line = [];
-      const flush = () => {
-        if (line.length > 1) lines.push(line);
-        line = [];
-      };
-      for (let i=1; i<path.length; i++) {
-        const [x,z] = xy(...path[i-1]), [ex,ez] = xy(...path[i]);
-        const n = Math.max(1,Math.round(Math.hypot(ex-x,ez-z)/14));
-        for (let k=0; k<n; k++) {
-          const at = t => [x+(ex-x)*t/n, z+(ez-z)*t/n];
-          const [cx,cz] = at(k+.5);
-          const radius = 15 + Math.hypot(ex-x,ez-z)/(2*n);
-          if (onPavement(routes,cx,cz,radius) || game.isGroundBlocked(cx,cz,radius) ||
-            sites.some(p=>Math.hypot(p.x-cx,p.y-cz)<(p.size || 44)*.63+radius)) {
-            flush();
-            continue;
-          }
-          if (!line.length) line.push(at(k));
-          line.push(at(k+1));
-        }
-      }
-      flush();
-    }
-  }
-  return lines;
-}
+export { trenchLines } from './trench-layout.js';
 
 export function paintTrenches(ctx, mask, lines, snow) {
   for (const paint of [ctx,mask]) {
@@ -187,7 +143,7 @@ export function trenchPlacements(lines, ground) {
 }
 
 // 两侧木桩压住护壁，外侧覆土。归一化到一段的长度，全图只增加一个实例批次。
-export function trenchGeometry(snow) {
+export function trenchGeometry(snow, field=false) {
   const parts = [];
   function part(g,x,y,z,color) {
     const tint = new THREE.Color(color);
@@ -200,9 +156,25 @@ export function trenchGeometry(snow) {
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
     parts.push(g);
   }
+  if(field) {
+    part(new THREE.BoxGeometry(17,1.3,19),0,-.1,0,'#3a2a1d');
+    for(const x of [-5,0,5])part(new THREE.BoxGeometry(3.6,.38,9),x,.64,0,'#67503a');
+  }
   for (const s of [-1,1]) {
     const bank = new THREE.CylinderGeometry(2.6,5.2,5.2,6,1,false,Math.PI/2);
-    bank.scale(1.85,1,1.09);
+    bank.scale(field?2.42:1.85,1,1.09);
+    if(field){
+      // 连续的翻土带压住节段拼缝，木板上缘保持可读。
+      const earth=new THREE.CylinderGeometry(3.5,7.4,3.6,9);
+      earth.scale(1.82,1,.91);
+      part(earth,0,.14,s*10,snow?'#655746':'#573f2c');
+      for(const dx of [-5,1,4]){
+        const clod=new THREE.DodecahedronGeometry(1.5+.45*Math.cos(dx*s),0);
+        clod.rotateY(dx).rotateX(s).scale(1.25,.72,1);
+        clod.setIndex(Array.from({length:clod.attributes.position.count},(_,i)=>i));
+        part(clod,dx,1.06,s*(14+Math.sin(dx)),snow?'#958575':'#875e3c');
+      }
+    }
     part(bank,s*.67,1,s*10,snow?'#9a9487':'#836948');
     for (let j=0;j<3;j++) part(new THREE.BoxGeometry(14,1.48,1.12),0,.38+j*1.53,s*6.5,j===2?'#998468':'#66533d');
     for (const dx of [-5,3]) part(new THREE.BoxGeometry(1.35,5.9,1.47),dx,1.96,s*5.5,'#584836');

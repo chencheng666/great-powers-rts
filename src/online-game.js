@@ -1,3 +1,4 @@
+import { initTrenches } from './trenches.js';
 import { Game } from './game.js';
 import { AI_DIFFICULTIES, BUILDINGS, UNITS, WORLD } from './data.js';
 import { battlefieldMap } from './battlefield-expansion.js';
@@ -16,6 +17,7 @@ export class OnlineGame extends Game {
     this.difficulty=AI_DIFFICULTIES.standard; this.battlefieldScale=this.map.fixedScale||this.map.maxPlayers===6?1:payload.config.battlefieldScale||1.5;
     this.units=[];this.buildings=[];this.ore=[];this.oil=[];this.beacons=[];this.resourceSites=[];
     this.effects=[];this.seenEffects=new Set();this.attackAlerts=[];this.lastAttackVoiceAt=-20;
+    initTrenches(this);
     this.apply(payload, true);
   }
   get paused() { return !!this._serverPaused; }
@@ -31,6 +33,8 @@ export class OnlineGame extends Game {
   }
   apply(payload, initial = false) {
     const pendingBefore=this.pendingBuilding;
+    const sections=payload.view.earthworks;
+    if(sections && (initial || sections.length!==this.earthworks.length)) this.earthworks=sections;
     const v=payload.view, before=new Map([...this.units,...this.buildings].map(e=>[e.id,e]));
     const sync=(key, interpolate=false)=>{
       const old=new Map((this[key]||[]).map(e=>[e.id,e]));

@@ -1,3 +1,4 @@
+import { inTrench } from './trenches.js';
 import { TacticalPlan, FORMATIONS, troops, canPlan, firstVoyagePoint } from './tactical-plan.js';
 import { inCover } from './tactical-rules.js';
 import { UNITS } from './data.js';
@@ -202,7 +203,7 @@ export function frontlineUI(state,{toast,refresh,clear,stage}) {
     $('escort-btn').hidden=planning();
     for (const b of document.querySelectorAll('[data-formation]')) b.setAttribute('aria-pressed',String(b.dataset.formation===(g.formationMode||'square')));
     const units=troops(g),foot=units.filter(u=>UNITS[u.type].tags.includes('infantry')),escorts=units.filter(u=>u.escort);
-    note('formation-status',(units.length?'已选 '+units.length+' 个单位':'请先选择部队')+(foot.length?' · 掩体内 '+foot.filter(u=>inCover(g.map,u)).length+'/'+foot.length:'')+(escorts.length?' · 护卫中 '+escorts.length:''));
+    note('formation-status',(units.length?'已选 '+units.length+' 个单位':'请先选择部队')+(foot.length?' · 掩体内 '+foot.filter(u=>inCover(g.map,u)||inTrench(g,u)).length+'/'+foot.length:'')+(escorts.length?' · 护卫中 '+escorts.length:''));
   }
   function issue(point,append=false) {
     const g=state.game,attack=g.orderMode==='attackMove';

@@ -1,3 +1,5 @@
+import { onPavement } from './trench-layout.js';
+export { onPavement };
 import { SCENERY_MESHES } from './map-scenery-mesh-data.js';
 
 const supplies = [
@@ -23,15 +25,6 @@ const station = [
 // 地图道路与铺装线使用同一折线，按物件半径保留路肩。
 export function onMapRoad(map,x,z,radius) {
   return onPavement((map.roads || []).map(points => ({points, width:42})),x,z,radius);
-}
-
-export function onPavement(routes,x,z,radius) {
-  for(const {points:road, width} of routes) for(let i=1;i<road.length;i++){
-    const [ax,az]=road[i-1], [bx,bz]=road[i], dx=bx-ax, dz=bz-az;
-    const t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
-    if((x-ax-t*dx)**2+(z-az-t*dz)**2<(width/2+radius)**2) return true;
-  }
-  return false;
 }
 
 export function mapSceneryPoints(game, elevation, routes = []) {
